@@ -1,6 +1,6 @@
 name: Recipe Keeper
 slug: recipe_keeper
-url: https://git.int.pprbry.net/pepper-recipes/recipe-keeper
+url: https://github.com/pepperau-labs/recipe-keeper
 description: A shared household cookbook for recipes from the web, PDFs and photos.
 version: "0.3.1"
 arch:
