@@ -252,7 +252,7 @@ export function syncConfig(settings, directory, dataDir, ingress) {
   )
     throw new SyncError('Use a clean HTTPS Git clone URL.');
   if ((ingress || settings.git_token) && (!settings.git_username || !settings.git_token))
-    throw new SyncError('Set the Forgejo username and token.');
+    throw new SyncError('Set the Git username and access token.');
   const key = createHash('sha256').update(url.href).update(resolve(directory)).digest('hex');
   return {
     directory,

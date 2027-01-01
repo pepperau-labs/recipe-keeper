@@ -27,13 +27,36 @@ test('scaling always starts from the original exact amount', () => {
     ['½ tsp salt', '1½ tsp salt'],
     ['2 cans (400 g each)', '6 cans (400 g each)'],
     ['1½ l water', '4½ l water'],
-    ['0.1 g yeast', '0.3 g yeast'],
+    ['1,000 g water', '3000 g water'],
   ])
     assert.equal(scaleIngredient(parseIngredient(line), 3, 1), expected);
+  assert.equal(scaleIngredient(parseIngredient('1,000 g water'), 2, 1), '2000 g water');
   const item = parseIngredient('2 eggs');
   assert.equal(scaleIngredient(item, 1, 4), '½ egg');
   assert.equal(scaleIngredient(item, 2, 4), '1 egg');
   assert.equal(scaleIngredient(item, 4, 4), '2 eggs');
+});
+
+test('gram amounts scale to scale-friendly decimals and support common gram formats', () => {
+  for (const [line, target, original, expected] of [
+    ['100 g butter', 1, 3, '33.3 g butter'],
+    ['0.1 g saffron', 2, 1, '0.2 g saffron'],
+    ['1.25 g yeast', 3, 1, '3.75 g yeast'],
+    ['3 g yeast', 1, 2, '1.5 g yeast'],
+    ['250 g plain sweet biscuits, crushed', 6, 12, '125 g plain sweet biscuits, crushed'],
+    ['100 g unsalted butter, melted', 3, 2, '150 g unsalted butter, melted'],
+    ['100g, softened butter', 2, 1, '200 g, softened butter'],
+    ['200g–300g flour', 2, 1, '400–600 g flour'],
+    ['200 g - 300 g flour', 2, 1, '400–600 g flour'],
+    ['200 g to 300 g flour', 1, 2, '100–150 g flour'],
+  ]) {
+    assert.equal(scaleIngredient(parseIngredient(line), target, original), expected, line);
+  }
+  const range = parseIngredient('200 g - 300 g flour');
+  assert.deepEqual(
+    [range.quantity, range.upper, range.unit, range.description],
+    [{ numerator: 200, denominator: 1 }, { numerator: 300, denominator: 1 }, 'g', 'flour'],
+  );
 });
 
 test('unquantified, ambiguous or uncertain lines stay intact', () => {
@@ -47,7 +70,6 @@ test('unquantified, ambiguous or uncertain lines stay intact', () => {
     '1,5 litres',
     '2 x 3 cm piece',
     '1-inch ginger',
-    '1,000 g water',
   ]) {
     const item = parseIngredient(raw);
     assert.equal(item.quantity, null, raw);

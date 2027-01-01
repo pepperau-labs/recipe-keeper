@@ -33,18 +33,18 @@ The public [application mirror](https://github.com/pepperau-labs/recipe-keeper) 
 
 1. Back up the cookbook folder. Start with an empty app folder if the Git copy is authoritative. Confirm that every file is appropriate for the audience of your repository.
 2. Give a dedicated Forgejo account write access to your **recipes** repository only. Generate a token for that account with repository read/write access. Keep it in the app’s Configuration tab. Do not put it in the clone URL, Git, a dashboard or a screenshot.
-3. Set the options below in **Settings → Apps → Recipe Keeper → Configuration**, keeping any Ollama settings. Fill in the two credential fields in the app. Save and restart.
+3. Set the options below in **Settings → Apps → Recipe Keeper → Configuration**, keeping any Ollama settings. Fill in **Git username** and **Git access token** in the app. Save and restart.
 
 ```yaml
 git_url: "https://git.int.pprbry.net/pepperau-labs/recipes.git"
-git_username: "YOUR_FORGEJO_ACCOUNT"
-git_token: "YOUR_FORGEJO_TOKEN"
+git_username: "YOUR_GIT_USERNAME"
+git_token: "YOUR_GIT_ACCESS_TOKEN"
 sync_minutes: 5
 time_zone: Australia/Sydney
 mqtt_enabled: false
 ```
 
-4. Open the sidebar app. **Synced with Forgejo** indicates a successful exchange. With the starter cookbook, Lemon Slice and Lemon Water appear. Edit a note in Forgejo and press **Sync now** to import the change. Save a change in the app and check the resulting commit on main.
+4. Open the sidebar app. **Synced with Git** indicates a successful exchange. With the starter cookbook, Lemon Slice and Lemon Water appear. Edit a note in Forgejo and press **Sync now** to import the change. Save a change in the app and check the resulting commit on main.
 
 ### Sync behaviour
 

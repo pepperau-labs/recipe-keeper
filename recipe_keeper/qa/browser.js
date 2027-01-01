@@ -42,6 +42,31 @@ try {
   const fits = async () =>
     assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
   await fits();
+
+  // Dark mode: toggle, contrast, persistence and OS preference default.
+  assert.equal(await page.getAttribute('#themeToggle', 'aria-pressed'), 'false');
+  await page.click('#themeToggle');
+  await page.waitForFunction(
+    () => getComputedStyle(document.getElementById('manual')).backgroundColor === 'rgb(30, 37, 30)',
+  );
+  assert.equal(await page.getAttribute('html', 'data-theme'), 'dark');
+  assert.equal(await page.getAttribute('#themeToggle', 'aria-pressed'), 'true');
+  assert.equal(
+    await page.evaluate(() => getComputedStyle(document.body).backgroundColor),
+    'rgb(18, 22, 19)',
+  );
+  await fits();
+  await page.reload();
+  await page.waitForSelector('#themeToggle');
+  assert.equal(await page.getAttribute('html', 'data-theme'), 'dark');
+  await page.click('#themeToggle');
+  assert.equal(await page.getAttribute('html', 'data-theme'), 'light');
+  const darkPage = await browser.newPage({ colorScheme: 'dark' });
+  await darkPage.goto(origin + '/');
+  await darkPage.waitForSelector('#themeToggle');
+  assert.equal(await darkPage.getAttribute('html', 'data-theme'), 'dark');
+  assert.equal(await darkPage.getAttribute('#themeToggle', 'aria-pressed'), 'true');
+  await darkPage.close();
   await page.click('#link');
   await page.fill('#url', 'https://example.org/lemon');
   await page.click('#web button');
@@ -158,16 +183,49 @@ try {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.click('#manual');
   await page.fill('#title', 'Test');
-  await page.fill('#ingredients', '250 ml water');
+  await page.fill('#servings', '4');
+  await page.fill('#ingredients', '250 ml water\n100 g flour');
   await page.fill('#steps', 'Boil.');
+  await page.click('#amountSummary');
+  assert.equal(await page.inputValue('#previewServings'), '8');
+  assert.match(await page.innerText('#doublePreview'), /500 ml water/);
+  assert.match(await page.innerText('#doublePreview'), /200 g flour/);
+  await page.fill('#previewServings', '6');
+  assert.match(await page.innerText('#doublePreview'), /375 ml water/);
+  assert.match(await page.innerText('#doublePreview'), /150 g flour/);
   await page.click('#draft .primary');
   await page.waitForSelector('#detail');
   await fits();
-  assert.equal(await page.innerText('#targetLabel'), 'Batches');
+  assert.equal(await page.innerText('#targetLabel'), 'Servings');
+  assert.equal(await page.inputValue('#target'), '4');
+  assert.equal(await page.inputValue('#baseServings'), '4');
+  await page.fill('#target', '6');
+  assert.equal(await page.innerText('#items li:nth-child(1)'), '375 ml water');
+  assert.equal(await page.innerText('#items li:nth-child(2)'), '150 g flour');
+  await page.click('#less');
+  assert.equal(await page.inputValue('#target'), '5');
   await page.click('[data-factor="2"]');
-  assert.equal(await page.innerText('#items li'), '500 ml water');
+  assert.equal(await page.inputValue('#target'), '8');
   await page.click('[data-factor="1"]');
-  assert.equal(await page.innerText('#items li'), '250 ml water');
+  assert.equal(await page.inputValue('#target'), '4');
+  assert.equal(await page.innerText('#items li:first-child'), '250 ml water');
+  assert.equal(await page.innerText('#items li:last-child'), '100 g flour');
+  await fits();
+
+  // Unknown servings still scale by servings through the base-servings field.
+  await page.click('#back');
+  await page.click('#manual');
+  await page.fill('#title', 'Batch-only dish');
+  await page.fill('#ingredients', '200g–300g flour');
+  await page.fill('#steps', 'Bake.');
+  await page.click('#draft .primary');
+  await page.waitForSelector('#detail');
+  assert.equal(await page.innerText('#targetLabel'), 'Servings');
+  assert.equal(await page.inputValue('#baseServings'), '1');
+  await page.fill('#baseServings', '4');
+  await page.fill('#target', '6');
+  assert.equal(await page.innerText('#items li'), '300–450 g flour');
+  await fits();
   assert.deepEqual(errors, []);
   console.log('Photo, text and scanned PDF previews, manual save and responsive layout passed');
 } finally {

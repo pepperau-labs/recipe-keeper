@@ -41,7 +41,8 @@ Open [Recipe Keeper](http://127.0.0.1:8099/). Development listens on loopback an
 - Preview a PDF in the browser and extract selectable text. Clear Ingredients and Instructions headings can fill the draft. For longer PDFs choose up to five consecutive pages.
 - Preview a photo or scanned PDF, then transcribe by hand or use a configured local Ollama vision model. Original documents stay in the browser. Choosing local AI sends extracted text and rendered images to the configured server via the app.
 - Attach up to six photos, choose the cover and browse the saved gallery offline. Source scans are temporary unless you choose to keep them.
-- Set the original serving count or leave it blank to scale by batch. Preview the doubled amounts in the editor. In cooking view adjust the target, halve, double or reset without modifying the file.
+- Scale ingredients by target servings in cooking view, with presets and one-serving steps, or set the original serving count when a recipe has none. Grams scale to decimals, ranges scale both ends, and the editor previews any target serving count. Original files stay unchanged.
+- Switch between light and dark mode from the header. The app follows your system theme by default and remembers your choice.
 - Review, correct, save, search, read, edit and delete recipes. A second save of the same unchanged new draft is safe to retry. A changed file will block an outdated edit or delete.
 - Reopen the library or refresh to load changes made outside the app. Unsupported files are listed and left alone.
 
