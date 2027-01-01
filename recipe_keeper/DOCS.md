@@ -79,7 +79,7 @@ entities:
   - entity: sensor.recipe_keeper_recipe_count
     name: Saved recipes
   - entity: sensor.recipe_keeper_sync_status
-    name: Forgejo sync
+    name: Git sync
 ```
 
 ## Use your files
@@ -114,9 +114,9 @@ Refresh to see file edits. Keep one recipe per file, under 512 KiB. Subfolders, 
 
 ## Scale a recipe
 
-Enter the original number of servings as a positive whole number up to 1,000. Leave it blank to use batches. Enter one ingredient per line with the amount first. For example, `1 1/2 cups flour`, `½ tsp salt`, `250g sugar` and `2–3 lemons` all scale. Expand the 2× preview before saving to see what changes.
+Enter the original number of servings as a positive whole number up to 1,000, or leave it blank. Enter one ingredient per line with the amount first. For example, `1 1/2 cups flour`, `½ tsp salt`, `250g sugar`, `1,000 g flour` and `200–300 g sugar` all scale. Gram amounts display as decimals (`33.3 g`) while cups and spoons keep fractions. Expand **Check ingredient scaling** and adjust **Preview servings** to preview any target serving count before saving. Unquantified lines and `[?]` lines stay unchanged and are marked **Unchanged**.
 
-Use the portion controls on a saved recipe to select a target. Tap **1×** to reset. This changes only the leading amount or range in each ingredient. Keep separate quantities on separate lines. Check instructions, equipment, times and any unchanged lines yourself. Edits always start with the original recipe.
+In cooking view the target is always in servings, with one-serving − / + buttons and ½× / 1× / 1½× / 2× presets. Adjust **Original servings** if the recipe had no saved serving count or a different yield to scale from — this never rewrites the saved file. Choose the original serving count to see the original ingredient text. Only leading amounts and ranges change; check instructions, temperatures, equipment and cooking times yourself.
 
 ## Save photos
 
@@ -140,4 +140,24 @@ ollama_model: "your-installed-local-model"
 
 Replace the example address and model. Use the private IPv4 address reachable from the app container. In development the matching environment variables are `OLLAMA_LOCAL_ONLY=true`, `OLLAMA_URL` and `OLLAMA_MODEL`.
 
-The local-only switch records your confirmation that the server runs locally. The app cannot verify what another server does with a request. The local connection uses HTTP, so use a trusted network. Press **Read with local AI** only when you want to send that draft’s source material. Check the result before saving. If the model cannot read a page, the original remains visible for manual entry.
+The local-only switch records your confirmation that the server runs locally. The app cannot verify what another server does with a request. The local connection uses HTTP, so use a trusted network. Press **Read with local AI** only when you want to send that draft’s source material. The result appears as a suggestion you choose to apply or dismiss. If the model cannot read a page, the original remains visible for manual entry.
+
+## OpenAI-compatible AI (one-time consent)
+
+The OpenAI-compatible adapter works with OpenAI and any provider exposing OpenAI-compatible `/chat/completions` with JSON schema (`response_format` type `json_schema`) support. Set the options in **Settings → Apps → Recipe Keeper → Configuration** and restart:
+
+```yaml
+openai_base_url: "https://api.openai.com/v1"
+openai_api_key: "YOUR_API_KEY"
+openai_model: "gpt-4.1-mini"
+```
+
+Use a vision-capable model for photos and scanned PDF pages. `openai_base_url` may end in `/v1` or in `/chat/completions`. Public endpoints must use HTTPS; plain HTTP is accepted only for `localhost` or private/loopback IPv4 addresses such as `http://192.168.1.20:11434/v1` (where an API key is optional). The API key is read only from app settings and sent as a bearer header — never placed in URLs, payloads or recipe files. In development, `OPENAI_BASE_URL`, `OPENAI_API_KEY` and `OPENAI_MODEL` environment variables configure the same settings.
+
+How each request is controlled:
+
+1. Press **Extract with OpenAI-compatible AI** on a draft with source material. The app builds the request locally and shows a preview dialog with the provider, model, destination URL and the exact text and page images that will be sent. Nothing has been sent yet.
+2. Choose **Keep draft local** (or press Esc) to discard the approval. Zero requests go to the provider.
+3. Choose **Send once** to send exactly one request with the previewed payload. The server-side token is bound to a hash of that exact text and those images, expires after 5 minutes, and is consumed before the network request starts. Replaying it, changing the payload, timing out or retrying after an error is refused and requires a new preview and approval.
+4. Model output must match a strict JSON schema with per-ingredient fields (`amount`, `upper`, `unit`, `item`, `note`, `uncertain`). Recipe Keeper formats the Markdown ingredient lines itself and checks them with its own amount parser. Uncertain lines and amounts that fail parsing get a `[?]` prefix and are never scaled.
+5. The result opens as a suggestion below the buttons. Your current title, ingredients and steps stay untouched until you press **Use suggestion**. Saving still requires your normal **Save recipe** action.

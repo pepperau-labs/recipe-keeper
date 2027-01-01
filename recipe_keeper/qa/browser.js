@@ -8,7 +8,50 @@ import { join } from 'node:path';
 import { cookbook } from '../src/server.js';
 
 const directory = mkdtempSync(join(tmpdir(), 'recipe-ui-'));
-const app = cookbook({ directory }).listen(0, '127.0.0.1');
+const cloudCalls = [];
+const app = cookbook({
+  directory,
+  cloud: {
+    endpoint: 'https://openai.example.test/v1/chat/completions',
+    model: 'gpt-test',
+    apiKey: 'test-key',
+    local: false,
+  },
+  cloudRequest: async (url, options) => {
+    cloudCalls.push({ url, options });
+    return Response.json({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              title: 'Cake from cloud',
+              servings: 4,
+              ingredients: [
+                {
+                  amount: '375',
+                  upper: null,
+                  unit: 'g',
+                  item: 'plain flour',
+                  note: 'sifted',
+                  uncertain: false,
+                },
+                {
+                  amount: '100',
+                  upper: null,
+                  unit: 'ml',
+                  item: 'milk',
+                  note: null,
+                  uncertain: true,
+                },
+              ],
+              steps: ['Mix.', 'Bake.'],
+            }),
+          },
+        },
+      ],
+    });
+  },
+}).listen(0, '127.0.0.1');
 await once(app, 'listening');
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
@@ -225,6 +268,49 @@ try {
   await page.fill('#baseServings', '4');
   await page.fill('#target', '6');
   assert.equal(await page.innerText('#items li'), '300–450 g flour');
+  await fits();
+
+  // OpenAI-compatible one-time consent flow: preview sends nothing, decline keeps draft, approved
+  // result waits for explicit apply before touching manual edits.
+  await page.click('#back');
+  await page.click('#link');
+  await page.fill('#url', 'https://example.org/cloud');
+  await page.click('#web button');
+  await page.waitForSelector('#extractCloud:not([hidden])');
+  await page.fill('#ingredients', '999 g manual edit');
+  await page.click('#extractCloud');
+  await page.waitForSelector('#consentDialog[open]');
+  const dialogText = await page.innerText('#consentDialog');
+  assert.match(dialogText, /OpenAI-compatible/);
+  assert.match(dialogText, /gpt-test/);
+  assert.match(dialogText, /openai\.example\.test/);
+  assert.match(await page.innerText('#consentText'), /Lemon slice/);
+  assert.equal(cloudCalls.length, 0, 'consent preview must not contact upstream');
+  await fits();
+  await page.click('#consentCancel');
+  await page.waitForFunction(() => !document.getElementById('consentDialog').open);
+  assert.equal(cloudCalls.length, 0, 'declining consent must not contact upstream');
+  assert.equal(await page.inputValue('#ingredients'), '999 g manual edit');
+
+  await page.click('#extractCloud');
+  await page.waitForSelector('#consentDialog[open]');
+  await page.click('#consentSend');
+  await page.waitForSelector('#proposal:not([hidden])');
+  assert.equal(cloudCalls.length, 1, 'approved send contacts upstream exactly once');
+  assert.equal(await page.inputValue('#ingredients'), '999 g manual edit', 'manual edits kept until apply');
+  assert.match(await page.innerText('#proposalIngredients'), /375 g plain flour, sifted/);
+  assert.ok((await page.innerText('#proposalIngredients')).includes('[?] 100 ml milk'));
+  await fits();
+
+  await page.click('#applyProposal');
+  assert.equal(await page.inputValue('#ingredients'), '375 g plain flour, sifted\n[?] 100 ml milk');
+  assert.equal(await page.inputValue('#title'), 'Cake from cloud');
+  assert.equal(await page.inputValue('#servings'), '4');
+  await page.click('#draft .primary');
+  await page.waitForSelector('#detail');
+  await page.fill('#target', '6');
+  assert.equal(await page.innerText('#items li:first-child'), '562.5 g plain flour, sifted');
+  assert.ok((await page.innerText('#items li:last-child')).startsWith('[?] 100 ml milk'));
   await fits();
   assert.deepEqual(errors, []);
   console.log('Photo, text and scanned PDF previews, manual save and responsive layout passed');

@@ -26,3 +26,12 @@ configuration:
   ollama_model:
     name: Local model
     description: "Name of an installed model. Use a vision model to read photos or scans."
+  openai_base_url:
+    name: OpenAI-compatible base URL
+    description: "Endpoint root such as https://api.openai.com/v1 or a local /v1 address. Cloud endpoints require HTTPS."
+  openai_api_key:
+    name: OpenAI-compatible API key
+    description: "API key for the configured endpoint. Stored in app options, never in recipes or URLs. Required for cloud endpoints."
+  openai_model:
+    name: OpenAI-compatible model
+    description: "Model name supporting JSON schema output. Choose a vision-capable model for photos and scanned PDFs."

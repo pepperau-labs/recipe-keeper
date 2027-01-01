@@ -148,15 +148,26 @@ test('local inference is opt-in and only uses the configured local endpoint', as
   assert.throws(() => localModel({ ...config, ollama_model: 'hosted:cloud' }));
   const calls = [];
   const simulated = async (url, options) => {
-    calls.push(url.href);
-    assert.equal(options.redirect, 'error');
-    return Response.json({ message: { content: JSON.stringify(sample) } });
+    calls.push({ url: url.href, body: JSON.parse(options.body) });
+    return Response.json({
+      message: {
+        content: JSON.stringify({
+          title: sample.title,
+          servings: null,
+          ingredients: [
+            { amount: '½', upper: null, unit: 'cup', item: 'coconut', note: null, uncertain: false },
+          ],
+          steps: sample.steps,
+        }),
+      },
+    });
   };
   const input = { text: 'A recipe', images: [] };
   await assert.rejects(extractLocal(null, input, simulated));
   assert.deepEqual(calls, []);
   const draft = await extractLocal(localModel(config), input, simulated);
-  assert.deepEqual(calls, ['http://192.168.0.4:11434/api/chat']);
+  assert.equal(calls[0].url, 'http://192.168.0.4:11434/api/chat');
+  assert.equal(calls[0].body.format.properties.ingredients.items.type, 'object');
   assert.deepEqual(draft.ingredients, sample.ingredients);
 });
 

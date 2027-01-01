@@ -624,3 +624,105 @@ li small {
   font-size: 0.9rem;
   margin: 8px 0 4px;
 }
+#extract,
+#extractCloud {
+  margin: 0 8px 8px 0;
+}
+#proposal {
+  margin: 14px 0 18px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--panel-bg);
+  border: 1px solid var(--rule);
+}
+#proposal h3 {
+  font-size: 1rem;
+  margin: 0 0 8px;
+}
+#proposal h4 {
+  margin: 12px 0 4px;
+}
+#proposal li {
+  font-size: 0.95rem;
+  margin: 8px 0;
+}
+.proposal-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+#consentDialog {
+  max-width: min(680px, 92vw);
+  width: 680px;
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 24px;
+}
+#consentDialog::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+#consentDialog h2 {
+  font-size: 1.6rem;
+}
+#consentDialog p {
+  margin: 10px 0;
+  font-size: 0.92rem;
+}
+#consentDestination {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+#consentDialog h3 {
+  font-size: 1rem;
+  margin: 14px 0 4px;
+}
+#consentText {
+  max-height: 220px;
+  overflow: auto;
+  background: var(--panel-bg);
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  margin: 6px 0 14px;
+}
+#consentImages {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+#consentImages img {
+  aspect-ratio: 4/3;
+  object-fit: contain;
+  background: var(--panel-bg);
+  border-radius: 8px;
+  margin: 0;
+}
+@media (max-width: 740px) {
+  .proposal-columns {
+    grid-template-columns: 1fr;
+  }
+  #consentDialog {
+    padding: 18px;
+  }
+}
+.proposal-apply {
+  background: var(--green);
+  color: var(--on-accent);
+  border-color: transparent;
+}
+.proposal-apply:hover {
+  background: var(--accent-hover);
+}
+#proposalTitle {
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin-right: 6px;
+}
+#proposalServings {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
