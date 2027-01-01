@@ -2,7 +2,7 @@
 
 ## Install from a custom repository
 
-[![Add Recipe Keeper to the Home Assistant app store](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgit.int.pprbry.net%2Fpepper%2Frecipe-keeper.git)
+[![Add Recipe Keeper to the Home Assistant app store](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgit.int.pprbry.net%2Fpepper-recipes%2Frecipe-keeper.git)
 
 1. Open **Settings → Apps → App store → ⋮ → Repositories** in Home Assistant OS.
 2. Add the app repository URL below. Use exactly the same URL on every update. Supervisor identifies repositories by URL.
@@ -10,7 +10,7 @@
 4. For later versions, refresh the store and choose **Update** when a new app version appears.
 
 ```text
-https://git.int.pprbry.net/pepper/recipe-keeper.git
+https://git.int.pprbry.net/pepper-recipes/recipe-keeper.git
 ```
 
 The [Home Assistant repository guide](https://contributors.home-assistant.io/apps/guides/repository/) explains the store and update mechanism. Supervisor must resolve the Forgejo host, trust its certificate and clone the app without signing in. The website login on your phone or computer is separate. If a clone needs credentials, use the ZIP installation below. Never put an access token in the store URL. The cookbook URL is only for optional recipe sync.
@@ -21,7 +21,7 @@ Home Assistant treats a repository install as a separate app. Back up the old ap
 
 ## Install as a local Home Assistant app
 
-Download the Recipe Keeper app ZIP from the [releases page](https://git.int.pprbry.net/pepper/recipe-keeper/releases). Extract the `recipe_keeper` folder into the Home Assistant OS local apps share. The result should be `local_apps/recipe_keeper/config.yaml`, with the Dockerfile next to it. Older systems may label this share `addons`. The [Home Assistant local app tutorial](https://developers.home-assistant.io/docs/apps/tutorial/) covers access via Samba or Terminal & SSH.
+Download the Recipe Keeper app ZIP from the [releases page](https://git.int.pprbry.net/pepper-recipes/recipe-keeper/releases). Extract the `recipe_keeper` folder into the Home Assistant OS local apps share. The result should be `local_apps/recipe_keeper/config.yaml`, with the Dockerfile next to it. Older systems may label this share `addons`. The [Home Assistant local app tutorial](https://developers.home-assistant.io/docs/apps/tutorial/) covers access via Samba or Terminal & SSH.
 
 Open **Settings → Apps → App store**, refresh the store and find **Recipe Keeper** under **Local apps**. Install it, start it and enable **Show in sidebar**. The local build needs internet access to download the base container image and packages. For updates, replace the app code folder, refresh the store and update or rebuild. Personal recipes live separately.
 
@@ -29,14 +29,14 @@ The app expects Home Assistant Ingress on port 8099 and publishes no host port. 
 
 ## Connect a Forgejo cookbook
 
-The [application repository](https://git.int.pprbry.net/pepper/recipe-keeper) supplies the code. The [household repository](https://git.int.pprbry.net/pepper/recipes) supplies the recipes. New recipes belong in the latter, directly under `recipes/` on `main`. **The example cookbook is configured as public.** Sync shares every supported Markdown file and photo in the folder, including unlinked photos. Use a separate private repository for personal material. The Home Assistant machine must be able to resolve the Forgejo hostname, reach it over HTTPS and trust its certificate.
+The [application repository](https://git.int.pprbry.net/pepper-recipes/recipe-keeper) supplies the code. The [household repository](https://git.int.pprbry.net/pepper-recipes/recipes) supplies the recipes. New recipes belong in the latter, directly under `recipes/` on `main`. **The example cookbook is configured as public.** Sync shares every supported Markdown file and photo in the folder, including unlinked photos. Use a separate private repository for personal material. The Home Assistant machine must be able to resolve the Forgejo hostname, reach it over HTTPS and trust its certificate.
 
 1. Back up the cookbook folder. Start with an empty app folder if the Git copy is authoritative. Confirm that every file is appropriate for the audience of your repository.
 2. Give a dedicated Forgejo account write access to the **recipes** repository only. Generate a token for that account with repository read/write access. Keep it in the app’s Configuration tab. Do not put it in the clone URL, Git, a dashboard or a screenshot.
 3. Set the options below in **Settings → Apps → Recipe Keeper → Configuration**, keeping any Ollama settings. Fill in the two credential fields in the app. Save and restart.
 
 ```yaml
-git_url: "https://git.int.pprbry.net/pepper/recipes.git"
+git_url: "https://git.int.pprbry.net/pepper-recipes/recipes.git"
 git_username: "YOUR_FORGEJO_ACCOUNT"
 git_token: "YOUR_FORGEJO_TOKEN"
 sync_minutes: 5

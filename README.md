@@ -6,16 +6,16 @@ Read the [first-release spec](docs/spec.md), inspect [a sample recipe](examples/
 
 ## Home Assistant OS and Forgejo
 
-[![Add Recipe Keeper to the Home Assistant app store](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgit.int.pprbry.net%2Fpepper%2Frecipe-keeper.git)
+[![Add Recipe Keeper to the Home Assistant app store](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgit.int.pprbry.net%2Fpepper-recipes%2Frecipe-keeper.git)
 
-Use **Settings → Apps → App store → ⋮ → Repositories** to add `https://git.int.pprbry.net/pepper/recipe-keeper.git`. Supervisor needs anonymous Git read access to this URL from your Home Assistant network. If the server requires sign-in, use the [app ZIP](https://git.int.pprbry.net/pepper/recipe-keeper/releases) via Local apps.
+Use **Settings → Apps → App store → ⋮ → Repositories** to add `https://git.int.pprbry.net/pepper-recipes/recipe-keeper.git`. Supervisor needs anonymous Git read access to this URL from your Home Assistant network. If the server requires sign-in, use the [app ZIP](https://git.int.pprbry.net/pepper-recipes/recipe-keeper/releases) via Local apps.
 
-Follow the [setup guide](recipe_keeper/DOCS.md) for installation, migration and a dashboard card. The separate [example cookbook](https://git.int.pprbry.net/pepper/recipes) is configured as public. Sync is off by default. Choose a private cookbook for personal recipes and photos.
+Follow the [setup guide](recipe_keeper/DOCS.md) for installation, migration and a dashboard card. The separate [example cookbook](https://git.int.pprbry.net/pepper-recipes/recipes) is configured as public. Sync is off by default. Choose a private cookbook for personal recipes and photos.
 
 For two-way development sync, use a dedicated recipe folder and a Git credential helper that already has write access. Run the following from the app directory. This can publish **all supported files** in that folder and propagate deletions. Without the URL the server stays local-only.
 
 ```sh
-FORGEJO_URL=https://git.int.pprbry.net/pepper/recipes.git npm run dev
+FORGEJO_URL=https://git.int.pprbry.net/pepper-recipes/recipes.git npm run dev
 ```
 
 The Git CLI must be installed for sync. If a helper is unavailable, the server also accepts `FORGEJO_USERNAME` and `FORGEJO_TOKEN` in its environment. Ignore the private Git cache under `.recipe-keeper/`. The optional Home Assistant MQTT sensors use Supervisor service discovery on Home Assistant OS.
