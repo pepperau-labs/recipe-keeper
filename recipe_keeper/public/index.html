@@ -112,6 +112,28 @@
           <form id="draft">
             <p id="advice" role="status"></p>
             <button type="button" id="extract" hidden>Read with local AI</button>
+            <button type="button" id="extractCloud" hidden>Extract with OpenAI-compatible AI</button>
+            <section id="proposal" hidden aria-label="AI suggestion">
+              <h3 id="proposalSource"></h3>
+              <p>
+                <span id="proposalTitle"></span>
+                <span id="proposalServings"></span>
+              </p>
+              <div class="proposal-columns">
+                <div>
+                  <h4>Ingredients</h4>
+                  <ul id="proposalIngredients"></ul>
+                </div>
+                <div>
+                  <h4>Instructions</h4>
+                  <ol id="proposalSteps"></ol>
+                </div>
+              </div>
+              <div class="photo-actions">
+                <button type="button" class="proposal-apply" id="applyProposal">Use suggestion</button>
+                <button type="button" id="dismissProposal">Dismiss</button>
+              </div>
+            </section>
             <div class="recipe-title">
               <label>Title<input id="title" required maxlength="200" /></label>
               <label
@@ -232,5 +254,21 @@
         </div>
       </section>
     </main>
+    <dialog id="consentDialog" aria-labelledby="consentTitle">
+      <h2 id="consentTitle">Send this source once?</h2>
+      <p id="consentSummary"></p>
+      <p id="consentDestination"></p>
+      <p>
+        Only the text and page images below go to this endpoint in one request. Your other recipes,
+        settings and API key are not in the payload. Retries need a fresh approval.
+      </p>
+      <h3>Exact text sent</h3>
+      <pre id="consentText"></pre>
+      <div id="consentImages"></div>
+      <div class="photo-actions">
+        <button type="button" class="primary" id="consentSend">Send once</button>
+        <button type="button" id="consentCancel">Keep draft local</button>
+      </div>
+    </dialog>
   </body>
 </html>

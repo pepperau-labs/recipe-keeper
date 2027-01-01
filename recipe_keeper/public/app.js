@@ -33,7 +33,9 @@ let dailyFile,
   lastSync,
   library = [],
   model,
+  cloudInfo,
   draft,
+  proposal = null,
   current;
 
 async function api(path, data) {
@@ -144,7 +146,8 @@ async function refresh() {
     dailyFile = result.daily?.file;
     showSync(result.sync);
     model = result.model;
-    $('status').textContent = model ? 'Local AI ready' : 'Local library';
+    cloudInfo = result.cloud;
+    $('status').textContent = model || cloudInfo ? 'AI available' : 'Local library';
     $('skipped').hidden = !result.skipped.length;
     $('skipped').textContent = 'Could not read these files: ' + result.skipped.join(', ');
     render();
@@ -456,19 +459,27 @@ function review(recipe = {}) {
   $('source').scrollTop = 0;
   const hasSource = !!(recipe.text || recipe.images?.length);
   $('source').hidden = !hasSource;
+  proposal = null;
+  $('proposal').hidden = true;
   $('extract').hidden = !model || !hasSource;
   $('extract').textContent = 'Read with local AI · ' + model;
+  $('extractCloud').hidden = !cloudInfo || !hasSource;
+  $('extractCloud').textContent = cloudInfo
+    ? 'Extract with OpenAI-compatible AI · ' + cloudInfo.model
+    : '';
   $('advice').textContent = !hasSource
     ? 'Each recipe is saved as a Markdown file.'
-    : model
-      ? 'Check the original before saving. Local AI can help fill the draft.'
-      : 'Local AI is off. Check the source and fill in any missing details.';
+    : model || cloudInfo
+      ? 'Check the original before saving. AI results are shown as a suggestion until you apply them.'
+      : 'AI extraction is off. Check the source and fill in any missing details.';
   $('web').reset();
   $('web').hidden = true;
   show('review');
 }
 function clearDraft() {
   draft = null;
+  proposal = null;
+  $('proposal').hidden = true;
   $('previews').replaceChildren();
   $('draft').reset();
   $('pages').replaceChildren();
@@ -487,6 +498,37 @@ window.onbeforeunload = (event) => {
   }
 };
 
+function proposeResult(result, label) {
+  proposal = result;
+  $('proposalSource').textContent =
+    label + ' suggestion — nothing in your draft changes until you choose Use suggestion.';
+  $('proposalTitle').textContent = result.title || '(No title returned)';
+  $('proposalServings').textContent = result.servings ? ' · Serves ' + result.servings : '';
+  $('proposalIngredients').replaceChildren(
+    ...(result.ingredients || []).map((line) => element('li', line)),
+  );
+  $('proposalSteps').replaceChildren(...(result.steps || []).map((line) => element('li', line)));
+  $('proposal').hidden = false;
+  $('advice').textContent =
+    'Suggestion ready below. Compare with the source and your edits before applying. Flagged lines start with [?] and will not scale.';
+}
+$('applyProposal').onclick = () => {
+  if (!proposal) return;
+  $('title').value = proposal.title || '';
+  $('ingredients').value = (proposal.ingredients || []).join('\n');
+  $('steps').value = (proposal.steps || []).join('\n');
+  $('servings').value = proposal.servings ?? '';
+  previewCustom = false;
+  previewScaling();
+  proposal = null;
+  $('proposal').hidden = true;
+  $('advice').textContent = 'Applied suggestion. Check quantities and [?] marks against the original before saving.';
+};
+$('dismissProposal').onclick = () => {
+  proposal = null;
+  $('proposal').hidden = true;
+};
+
 $('extract').onclick = async () => {
   const pending = draft;
   const button = $('extract');
@@ -495,16 +537,98 @@ $('extract').onclick = async () => {
   try {
     const result = await api('local', { text: draft.text || '', images: draft.images || [] });
     if (draft !== pending) return;
-    if (
-      ![$('title'), $('ingredients'), $('steps')].some((field) => field.value.trim()) ||
-      confirm('Replace the current title, ingredients and steps with the local result?')
-    )
-      populate(result);
-    $('advice').textContent = 'Check quantities and any [?] marks against the original.';
+    proposeResult(result, 'Local AI');
   } catch (err) {
     if (draft === pending) $('advice').textContent = err.message + ' Your draft is unchanged.';
   } finally {
     button.disabled = false;
+  }
+};
+
+let pendingConsent = null;
+const consentDialog = $('consentDialog');
+function closeConsentDialog() {
+  if (consentDialog.open) consentDialog.close();
+}
+async function cancelConsent() {
+  const pending = pendingConsent;
+  pendingConsent = null;
+  closeConsentDialog();
+  if (pending) {
+    try {
+      await api('extract/cloud/cancel', { token: pending.token });
+    } catch {
+      /* Token also expires on its own and cannot be replayed. */
+    }
+  }
+}
+consentDialog.addEventListener('cancel', (event) => {
+  event.preventDefault();
+  cancelConsent();
+});
+$('consentCancel').onclick = cancelConsent;
+
+$('extractCloud').onclick = async () => {
+  const pending = draft;
+  const button = $('extractCloud');
+  button.disabled = true;
+  $('advice').textContent = 'Preparing payload preview — nothing is being sent yet…';
+  try {
+    const source = { text: draft.text || '', images: draft.images || [] };
+    const preview = await api('extract/cloud/preview', source);
+    if (draft !== pending) return;
+    pendingConsent = { token: preview.token, text: source.text, images: source.images };
+    $('consentSummary').textContent =
+      preview.provider + ' · Model ' + preview.model + ' · ' + preview.reason;
+    $('consentDestination').textContent =
+      'Destination: ' + preview.endpoint + ' · Approval valid for ' + preview.expiresIn + ' seconds';
+    const userMessage = preview.payload.messages.find((m) => m.role === 'user');
+    const content = userMessage.content;
+    const textPart =
+      typeof content === 'string'
+        ? content
+        : (content.find((part) => part.type === 'text')?.text ?? '');
+    $('consentText').textContent = textPart;
+    $('consentImages').replaceChildren();
+    if (Array.isArray(content)) {
+      for (const part of content) {
+        if (part.type !== 'image_url') continue;
+        const img = new Image();
+        img.alt = 'Page image included in this one-time request';
+        img.src = part.image_url.url;
+        $('consentImages').append(img);
+      }
+    }
+    proposal = null;
+    $('proposal').hidden = true;
+    $('consentSend').disabled = false;
+    if (!consentDialog.open) consentDialog.showModal();
+  } catch (err) {
+    message(err);
+  } finally {
+    button.disabled = false;
+  }
+};
+
+$('consentSend').onclick = async () => {
+  const pending = pendingConsent;
+  if (!pending) return;
+  pendingConsent = null;
+  $('consentSend').disabled = true;
+  try {
+    const result = await api('extract/cloud/send', {
+      token: pending.token,
+      text: pending.text,
+      images: pending.images,
+    });
+    closeConsentDialog();
+    proposeResult(result, 'OpenAI-compatible AI (' + cloudInfo.model + ')');
+  } catch (err) {
+    closeConsentDialog();
+    $('advice').textContent =
+      err.message + ' Your draft is unchanged — preview again to approve a fresh send.';
+  } finally {
+    $('consentSend').disabled = false;
   }
 };
 

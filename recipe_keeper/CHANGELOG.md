@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- Add an opt-in OpenAI-compatible provider (`openai_base_url`, `openai_api_key`, `openai_model`) for text, photo and PDF ingredient extraction.
+- Require a per-import **Send once** consent preview showing the exact text and page images, destination and model. Approvals are server-side, single-use, expire after 5 minutes, and are bound to a hash of the exact payload — replays, payload changes, timeouts and retries all need a fresh preview.
+- Return AI output as a review suggestion with **Use suggestion** / **Dismiss** so manual draft edits are never overwritten silently (local Ollama now works this way too).
+- Use structured ingredient fields from the model and format Markdown lines in code, preserving exact fractions and units. Uncertain or unparseable amounts get a `[?]` marker and never scale.
+
 ## 0.4.0
 
 - Scale ingredients by target servings in cooking view, with an editable original serving count when a recipe has no saved yield.

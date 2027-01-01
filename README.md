@@ -39,14 +39,14 @@ Open [Recipe Keeper](http://127.0.0.1:8099/). Development listens on loopback an
 
 - Paste a public HTTPS link to retrieve Recipe JSON-LD or page text. Only the requested website and its redirects are contacted for this step. Login-only, script-rendered or blocked pages may need manual entry.
 - Preview a PDF in the browser and extract selectable text. Clear Ingredients and Instructions headings can fill the draft. For longer PDFs choose up to five consecutive pages.
-- Preview a photo or scanned PDF, then transcribe by hand or use a configured local Ollama vision model. Original documents stay in the browser. Choosing local AI sends extracted text and rendered images to the configured server via the app.
+- Preview a photo or scanned PDF, then transcribe by hand or use a configured local Ollama vision model or OpenAI-compatible model. Original uploads stay in the browser until you choose an extraction option.
 - Attach up to six photos, choose the cover and browse the saved gallery offline. Source scans are temporary unless you choose to keep them.
 - Scale ingredients by target servings in cooking view, with presets and one-serving steps, or set the original serving count when a recipe has none. Grams scale to decimals, ranges scale both ends, and the editor previews any target serving count. Original files stay unchanged.
 - Switch between light and dark mode from the header. The app follows your system theme by default and remembers your choice.
 - Review, correct, save, search, read, edit and delete recipes. A second save of the same unchanged new draft is safe to retry. A changed file will block an outdated edit or delete.
 - Reopen the library or refresh to load changes made outside the app. Unsupported files are listed and left alone.
 
-The spec also covers features still to build. These include a model selector, Home Assistant AI Tasks, hosted providers with one-time approval, uncertainty markers and selective merging of AI suggestions. No cloud AI call is implemented. Live Home Assistant and model testing remain pilot work.
+The spec also covers features still to build. These include a model selector across multiple configured models, Home Assistant AI Tasks and selective field-by-field merging of AI suggestions. Local Ollama and OpenAI-compatible extraction are implemented. OpenAI-compatible cloud calls are opt-in and use a one-time per-import consent preview; results return as a suggestion you choose to apply or dismiss. Live Home Assistant and model testing remain pilot work.
 
 ## Verify
 

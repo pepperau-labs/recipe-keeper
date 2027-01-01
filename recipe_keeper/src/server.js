@@ -3,9 +3,12 @@ import { syncConfig, syncController } from './sync.js';
 import { readPhoto } from './photos.js';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { openFolder, Conflict } from './files.js';
 import { pathToFileURL } from 'node:url';
 import { InputError, extractLocal, localModel, readPage, readWebPhoto } from './imports.js';
+import { ExtractionError, buildOpenAIPayload, openaiProvider, requestOpenAI, validateSource } from './extract.js';
+import { createConsentStore } from './consent.js';
 
 const assets = new Map();
 for (const file of [
@@ -49,12 +52,17 @@ export function cookbook({
   directory,
   ingress = false,
   provider = null,
+  cloud = null,
+  cloudError = null,
+  cloudRequest = fetch,
   git = null,
   mqtt = false,
   interval,
   timeZone = 'Australia/Sydney',
 }) {
   const folder = openFolder(directory);
+  const consent = createConsentStore();
+  const sourceHash = (source) => createHash('sha256').update(JSON.stringify(source)).digest('hex');
   new Intl.DateTimeFormat('en', { timeZone });
   let sensors;
   const sync = syncController(git, interval, () => sensors?.update());
@@ -110,6 +118,7 @@ export function cookbook({
           const result = folder.list();
           return json(200, {
             model: provider?.model ?? null,
+            cloud: cloud ? { provider: 'OpenAI-compatible', model: cloud.model } : null,
             ...result,
             ...summary(result.recipes),
           });
@@ -121,6 +130,45 @@ export function cookbook({
         if (path === '/api/page') return json(200, await readPage(input.url));
         if (path === '/api/web-photo') return json(200, await readWebPhoto(input.url));
         if (path === '/api/local') return json(200, await extractLocal(provider, input));
+        if (path === '/api/extract/cloud/preview') {
+          if (!cloud)
+            throw new ExtractionError(
+              cloudError ||
+                'Set the OpenAI-compatible base URL, model and API key in app settings before using cloud extraction.',
+            );
+          const source = validateSource(input);
+          const { token, expiresIn } = consent.prepare(sourceHash(source));
+          return json(200, {
+            token,
+            expiresIn,
+            provider: 'OpenAI-compatible',
+            model: cloud.model,
+            endpoint: cloud.endpoint,
+            reason: 'Extract title, servings, ingredients and instructions from the source shown below.',
+            payload: buildOpenAIPayload(cloud, source),
+          });
+        }
+        if (path === '/api/extract/cloud/cancel') {
+          consent.cancel(input?.token);
+          return json(200, { cancelled: true });
+        }
+        if (path === '/api/extract/cloud/send') {
+          if (!cloud)
+            throw new ExtractionError(
+              cloudError || 'OpenAI-compatible extraction is not configured.',
+            );
+          const candidate = {
+            text: typeof input?.text === 'string' ? input.text : '',
+            images: Array.isArray(input?.images) ? input.images : [],
+          };
+          if (!consent.consume(String(input?.token || ''), sourceHash(candidate)))
+            throw new ExtractionError(
+              'This Send once approval expired or was already used, or the source changed. Preview again to approve a new send.',
+              409,
+            );
+          const source = validateSource(candidate);
+          return json(200, await requestOpenAI(cloud, buildOpenAIPayload(cloud, source), cloudRequest));
+        }
         if (path === '/api/sync') return json(200, await sync.run());
         if (path === '/api/recipes') {
           const recipe = folder.save(input);
@@ -137,6 +185,7 @@ export function cookbook({
     } catch (error) {
       if (error instanceof Conflict) return json(409, { error: error.message });
       if (error instanceof InputError) return json(400, { error: error.message });
+      if (error instanceof ExtractionError) return json(error.status || 400, { error: error.message });
       json(500, {
         error:
           path === '/api/recipes'
@@ -162,6 +211,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         ollama_local_only: process.env.OLLAMA_LOCAL_ONLY === 'true',
         ollama_url: process.env.OLLAMA_URL,
         ollama_model: process.env.OLLAMA_MODEL,
+        openai_base_url: process.env.OPENAI_BASE_URL,
+        openai_api_key: process.env.OPENAI_API_KEY,
+        openai_model: process.env.OPENAI_MODEL,
         git_url: process.env.FORGEJO_URL,
         git_username: process.env.FORGEJO_USERNAME,
         git_token: process.env.FORGEJO_TOKEN,
@@ -173,10 +225,19 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   } catch {
     git = { error: 'Check the Git clone URL, username and token in app settings.' };
   }
+  let cloud = null,
+    cloudError = null;
+  try {
+    cloud = openaiProvider(settings);
+  } catch (error) {
+    cloudError = error.message;
+  }
   const server = cookbook({
     ingress,
     directory: dir,
     provider: localModel(settings),
+    cloud,
+    cloudError,
     git,
     timeZone: settings.time_zone || 'Australia/Sydney',
     mqtt: ingress && settings.mqtt_enabled,
