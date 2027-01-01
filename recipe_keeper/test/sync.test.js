@@ -16,6 +16,23 @@ import {
 import { openFolder } from '../src/files.js';
 import { syncConfig, syncController, syncOnce } from '../src/sync.js';
 
+test('config labels use plain Git username and access token wording', () => {
+  const labels = readFileSync(new URL('../translations/en.yaml', import.meta.url), 'utf8');
+  assert.match(labels, /git_username:\s*\n\s*name: Git username/);
+  assert.match(labels, /git_token:\s*\n\s*name: Git access token/);
+  assert.ok(!labels.includes('Forgejo'), 'configuration labels should not mention Forgejo');
+  assert.throws(
+    () =>
+      syncConfig(
+        { git_url: 'https://git.int.pprbry.net/pepperau-labs/recipes.git', git_username: 'u' },
+        '/tmp/cookbook',
+        '/tmp/data',
+        true,
+      ),
+    { message: 'Set the Git username and access token.' },
+  );
+});
+
 const sample = readFileSync(new URL('../../examples/Lemon slice.md', import.meta.url), 'utf8');
 function setup(t) {
   const root = mkdtempSync(join(tmpdir(), 'recipe-sync-'));

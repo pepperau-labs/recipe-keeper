@@ -3,11 +3,11 @@ configuration:
     name: Cookbook Git URL
     description: "Optional HTTPS clone URL for the recipes repository. Sync publishes every supported recipe and photo in the folder. Anyone with read access can see them."
   git_username:
-    name: Forgejo username
+    name: Git username
     description: "Account allowed to push to the cookbook’s main branch."
   git_token:
-    name: Forgejo access token
-    description: "Use a token for a dedicated cookbook account with repository read and write access. Keep it out of URLs."
+    name: Git access token
+    description: "Use a token with read and write access to the cookbook repository. Keep it out of URLs."
   sync_minutes:
     name: Sync interval in minutes
     description: "Check for remote changes every 1 to 1,440 minutes. Local saves also trigger sync."

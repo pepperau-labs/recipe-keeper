@@ -1,5 +1,34 @@
 import { parseIngredient, scaleIngredient } from './amounts.js';
 const $ = (id) => document.getElementById(id);
+
+const themeStorageKey = 'recipe-keeper-theme';
+function storedTheme() {
+  try {
+    const value = localStorage.getItem(themeStorageKey);
+    return value === 'dark' || value === 'light' ? value : null;
+  } catch {
+    return null;
+  }
+}
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.style.colorScheme = theme;
+  $('themeToggle').setAttribute('aria-pressed', String(theme === 'dark'));
+  $('themeToggle').textContent = theme === 'dark' ? 'Light mode' : 'Dark mode';
+}
+applyTheme(
+  storedTheme() || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
+);
+$('themeToggle').onclick = () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  applyTheme(next);
+  try {
+    localStorage.setItem(themeStorageKey, next);
+  } catch {
+    /* Private browsing may disable storage. */
+  }
+};
+
 let dailyFile,
   lastSync,
   library = [],
@@ -80,8 +109,8 @@ function showSync(state) {
     error: state.message,
     conflict: 'Both copies changed. Resolve before retrying: ' + (state.conflicts || []).join(', '),
     pending: 'Local changes waiting to sync',
-    syncing: 'Syncing with Forgejo…',
-    synced: 'Synced with Forgejo · ' + new Date(state.lastSuccess).toLocaleString(),
+    syncing: 'Syncing with Git…',
+    synced: 'Synced with Git · ' + new Date(state.lastSuccess).toLocaleString(),
   };
   $('syncInfo').textContent = labels[state.status] || '';
   lastSync = state.lastSuccess;
@@ -98,7 +127,7 @@ async function pollSync() {
 }
 $('syncNow').onclick = async () => {
   $('syncNow').disabled = true;
-  $('syncInfo').textContent = 'Syncing with Forgejo…';
+  $('syncInfo').textContent = 'Syncing with Git…';
   try {
     showSync(await api('sync', {}));
     if (!$('library').hidden) await refresh();
@@ -169,67 +198,103 @@ function showPhotos(recipe) {
 }
 
 function setupScaling(recipe) {
-  const original = recipe.servings ?? 1;
   const ingredients = recipe.ingredients.map(parseIngredient);
   const target = $('target');
-  const step = recipe.servings ? 1 : 0.25;
+  const base = $('baseServings');
   const presets = document.querySelectorAll('[data-factor]');
-  $('targetLabel').textContent = recipe.servings ? 'Servings' : 'Batches';
+  base.value = recipe.servings ?? 1;
+  target.value = base.value;
+  $('targetLabel').textContent = 'Servings';
+  function baseNumber() {
+    const value = base.valueAsNumber;
+    return Number.isFinite(value) && value >= 1 && value <= 1000 ? value : recipe.servings ?? 1;
+  }
   function update(value) {
+    const baseValue = baseNumber();
+    const original = Math.round(baseValue * 4);
+    const scaled = Math.round(value * 4);
     if (!Number.isFinite(value) || value < 0.25 || value > 4000 || !Number.isInteger(value * 4)) {
       $('scaleNotice').textContent = 'Choose a number from ¼ to 4,000 in quarter steps.';
       return;
     }
     $('items').replaceChildren(
       ...ingredients.map((item) => {
-        const li = element('li', scaleIngredient(item, value * 4, original * 4));
-        if (value !== original && !item.quantity) li.append(element('small', 'Unchanged'));
+        const li = element('li', scaleIngredient(item, scaled, original));
+        if (scaled !== original && !item.quantity) li.append(element('small', 'Unchanged'));
         return li;
       }),
     );
     $('scaleNotice').textContent =
-      original === value
-        ? recipe.servings
+      scaled === original
+        ? recipe.servings && baseValue === recipe.servings
           ? 'Original recipe'
-          : 'Set servings in Edit to scale by portion.'
+          : 'Set the original servings, then choose how many servings to cook.'
         : 'Scaled from ' +
-          (recipe.servings ? original + (original === 1 ? ' serving' : ' servings') : '1 batch') +
+          baseValue +
+          (baseValue === 1 ? ' serving' : ' servings') +
           '. Only leading amounts change. Check instructions separately.';
     $('less').disabled = value <= 0.25;
     $('more').disabled = value >= 4000;
     presets.forEach((btn) =>
-      btn.setAttribute('aria-pressed', value === original * Number(btn.dataset.factor)),
+      btn.setAttribute(
+        'aria-pressed',
+        String(scaled === Math.round(baseValue * Number(btn.dataset.factor) * 4)),
+      ),
     );
   }
   function set(value) {
-    target.value = Math.max(0.25, Math.min(4000, value));
-    update(target.valueAsNumber);
+    const clamped = Math.max(0.25, Math.min(4000, value));
+    target.value = clamped;
+    update(clamped);
   }
   target.oninput = () => update(target.valueAsNumber);
   target.onchange = () => {
-    if (!target.validity.valid) set(original);
+    if (!target.validity.valid) set(baseNumber());
   };
-  $('less').onclick = () => set((target.valueAsNumber || original) - step);
-  $('more').onclick = () => set((target.valueAsNumber || original) + step);
-  presets.forEach((btn) => (btn.onclick = () => set(original * Number(btn.dataset.factor))));
-  set(original);
+  base.oninput = () => {
+    target.value = base.value || '1';
+    update(target.valueAsNumber || 1);
+  };
+  $('less').onclick = () => set((target.valueAsNumber || baseNumber()) - 1);
+  $('more').onclick = () => set((target.valueAsNumber || baseNumber()) + 1);
+  presets.forEach((btn) => (btn.onclick = () => set(baseNumber() * Number(btn.dataset.factor))));
+  set(recipe.servings ?? 1);
 }
 
+let previewCustom = false;
 function previewScaling() {
   const items = lines('ingredients').map(parseIngredient);
   const scalable = items.filter((item) => item.quantity).length;
+  const servingsValue = $('servings').valueAsNumber;
+  const base = Number.isFinite(servingsValue) && servingsValue >= 1 ? servingsValue : 1;
+  const previewInput = $('previewServings');
+  if (!previewCustom) previewInput.value = Math.min(4000, Math.round(base * 2 * 4) / 4);
+  const target = previewInput.valueAsNumber;
+  const validTarget =
+    Number.isFinite(target) && target >= 0.25 && target <= 4000 && Number.isInteger(target * 4);
   $('amountSummary').textContent = items.length
-    ? scalable + ' of ' + items.length + ' amounts scale · Preview 2×'
+    ? scalable + ' of ' + items.length + ' amounts scale'
     : 'Check ingredient scaling';
   $('doublePreview').replaceChildren(
     ...items.map((item) => {
-      const li = element('li', scaleIngredient(item, 2, 1));
-      if (!item.quantity) li.append(element('small', 'Unchanged'));
+      const li = element(
+        'li',
+        validTarget
+          ? scaleIngredient(item, Math.round(target * 4), Math.round(base * 4))
+          : item.raw,
+      );
+      if (validTarget && target !== base && !item.quantity)
+        li.append(element('small', 'Unchanged'));
       return li;
     }),
   );
 }
 $('ingredients').oninput = previewScaling;
+$('servings').oninput = previewScaling;
+$('previewServings').oninput = () => {
+  previewCustom = true;
+  previewScaling();
+};
 
 function previewPhotos() {
   $('previews').replaceChildren();
@@ -368,6 +433,7 @@ function review(recipe = {}) {
     photos: [...(recipe.photos || [])],
   };
   $('amountCheck').open = false;
+  previewCustom = false;
   $('servings').value = recipe.servings ?? '';
   $('websitePhoto').hidden = !recipe.webPhoto;
   previewPhotos();

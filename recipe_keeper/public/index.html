@@ -17,7 +17,15 @@
             /></svg
           >Recipe Keeper</strong
         >
-        <span id="status">Local library</span>
+        <div class="header-tools">
+          <span id="status">Local library</span>
+          <button
+            id="themeToggle"
+            type="button"
+            aria-label="Toggle dark mode"
+            aria-pressed="false"
+          >Dark mode</button>
+        </div>
       </div>
     </header>
     <main class="wrap">
@@ -149,9 +157,17 @@
             <details id="amountCheck">
               <summary id="amountSummary">Check ingredient scaling</summary>
               <p>
-                Double batch preview. Use one amount per line. Start with a number or fraction to
-                scale it.
+                Preview scaled amounts for a target serving count. Start each line with a number or
+                fraction to scale it. Grams display as decimals.
               </p>
+              <label class="preview-servings"
+                >Preview servings<input
+                  id="previewServings"
+                  type="number"
+                  min="0.25"
+                  max="4000"
+                  step="0.25"
+                  required /></label>
               <ul id="doublePreview"></ul>
             </details>
             <label
@@ -177,10 +193,18 @@
               <div class="quantity">
                 <label for="target" id="targetLabel">Servings</label>
                 <div class="stepper">
-                  <button id="less" aria-label="Decrease amount">−</button>
+                  <button id="less" type="button" aria-label="Decrease amount">−</button>
                   <input id="target" type="number" min="0.25" max="4000" step="0.25" required />
-                  <button id="more" aria-label="Increase amount">+</button>
+                  <button id="more" type="button" aria-label="Increase amount">+</button>
                 </div>
+                <label class="base-yield"
+                  >Original<input
+                    id="baseServings"
+                    type="number"
+                    min="1"
+                    max="1000"
+                    step="1"
+                    required />servings</label>
               </div>
               <div class="presets" aria-label="Recipe multiplier">
                 <button data-factor="0.5">½×</button><button data-factor="1">1×</button

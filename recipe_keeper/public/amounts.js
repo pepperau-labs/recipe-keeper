@@ -21,9 +21,9 @@ const fractions = {
 };
 const glyphs = new Map(Object.entries(fractions).map(([key, pair]) => [pair.join('/'), key]));
 const units =
-  /^(?:kg|mg|g|grams?|kilograms?|ml|l|lit(?:er|re)s?|tsp|tbsp|teaspoons?|tablespoons?|cups?|oz|ounces?|lbs?|pounds?|pints?|quarts?|gallons?|cloves?|cans?|tins?|pinches|pinch|bunch(?:es)?|slices?|packets?)(?=\s|$)/i;
+  /^(?:kg|mg|g|grams?|kilograms?|ml|l|lit(?:er|re)s?|tsp|tbsp|teaspoons?|tablespoons?|cups?|oz|ounces?|lbs?|pounds?|pints?|quarts?|cloves?|cans?|tins?|pinches|pinch|bunch(?:es)?|slices?|packets?)(?=\s|$|[,;()–—-])/i;
 const numberPattern =
-  /^(?:(?:(\d{1,6})[ -])?(\d{1,4})[\/⁄](\d{1,4})|(\d{0,6})\s*([¼½¾⅐⅑⅒⅓⅔⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])|(\d{0,6})\.(\d{1,4})|(\d{1,6}))/;
+  /^(?:(?:(\d{1,6})[ -])?(\d{1,4})[\/⁄](\d{1,4})|(\d{0,6})\s*([¼½¾⅐⅑⅒⅓⅔⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])|(\d{0,6})\.(\d{1,4})|(\d{1,3}(?:,\d{3})+)|(\d{1,6}))/;
 
 function rational(numerator, denominator) {
   let a = numerator,
@@ -35,7 +35,7 @@ function rational(numerator, denominator) {
 function prefix(value) {
   const match = value.match(numberPattern);
   if (!match) return null;
-  const [token, whole, top, bottom, base, glyph, integer, digits, count] = match;
+  const [token, whole, top, bottom, base, glyph, integer, digits, grouped, count] = match;
   let n, d;
   if (bottom) {
     n = Number(whole || 0) * Number(bottom) + Number(top);
@@ -46,6 +46,9 @@ function prefix(value) {
   } else if (digits) {
     d = 10 ** digits.length;
     n = Number(integer + digits);
+  } else if (grouped) {
+    n = Number(grouped.replaceAll(',', ''));
+    d = 1;
   } else {
     n = Number(count);
     d = 1;
@@ -54,35 +57,62 @@ function prefix(value) {
   return { amount: rational(n, d), rest: value.slice(token.length) };
 }
 
+const ambiguousTail = /^(?:[%°/⁄.,]|\d|[x×]\s*\d|(?:cm|mm|inch(?:es)?|minutes?|hours?)\b)/i;
+const rangeSeparator = /^(?:\s*[-–—]\s*|\s+to\s+)/i;
+
+function cleanDescription(text) {
+  return text.startsWith(',') ? text : text.trimStart();
+}
+
+function validTail(rest, tail, unit) {
+  return (
+    tail.length > 0 &&
+    (/^\s/.test(rest) || unit) &&
+    !ambiguousTail.test(tail)
+  );
+}
+
 export function parseIngredient(raw) {
   const plain = { raw, quantity: null, upper: null, unit: null, description: raw };
   const first = prefix(raw);
   if (!first || raw.includes('[?]')) return plain;
+
   let rest = first.rest;
   let upper = null;
-  const separator = rest.match(/^(?:\s*[-–—]\s*|\s+to\s+)/i);
-  if (separator) {
-    const end = prefix(rest.slice(separator[0].length));
+  let unit = null;
+  let description = '';
+
+  const directRange = rest.match(rangeSeparator);
+  if (directRange) {
+    const end = prefix(rest.slice(directRange[0].length));
     if (!end) return plain;
     upper = end.amount;
     rest = end.rest;
+    const tail = rest.trimStart();
+    unit = tail.match(units)?.[0] ?? null;
+    if (!validTail(rest, tail, unit)) return plain;
+    description = cleanDescription(tail.slice(unit?.length ?? 0));
+  } else {
+    const tail = rest.trimStart();
+    unit = tail.match(units)?.[0] ?? null;
+    if (!validTail(rest, tail, unit)) return plain;
+    const afterUnit = unit ? tail.slice(unit.length) : '';
+    const unitFirstRange = unit ? afterUnit.match(rangeSeparator) : null;
+    if (unitFirstRange) {
+      const end = prefix(afterUnit.slice(unitFirstRange[0].length));
+      if (!end) return plain;
+      upper = end.amount;
+      let upperTail = end.rest.trimStart();
+      const repeatUnit = upperTail.match(units)?.[0];
+      if (repeatUnit && repeatUnit.toLowerCase() === unit.toLowerCase())
+        upperTail = upperTail.slice(repeatUnit.length);
+      description = cleanDescription(upperTail);
+    } else {
+      description = cleanDescription(tail.slice(unit?.length ?? 0));
+    }
   }
-  const tail = rest.trimStart();
-  const unit = tail.match(units)?.[0] ?? null;
-  // Avoid resizing percentages, dimensions and ambiguous number formats.
-  if (
-    !tail ||
-    (!/^\s/.test(rest) && !unit) ||
-    /^(?:[%°/⁄.,]|\d|[x×]\s*\d|(?:cm|mm|inch(?:es)?|minutes?|hours?)\b)/i.test(tail)
-  )
-    return plain;
-  return {
-    raw,
-    quantity: first.amount,
-    upper,
-    unit,
-    description: tail.slice(unit?.length ?? 0).trimStart(),
-  };
+
+  return { raw, quantity: first.amount, upper, unit, description };
 }
 
 function display(amount, target, original) {
@@ -99,11 +129,30 @@ function display(amount, target, original) {
   return (whole ? whole + ' ' : '') + part;
 }
 
+function gramDisplay(amount, target, original) {
+  const { numerator: n, denominator: d } = rational(
+    amount.numerator * target,
+    amount.denominator * original,
+  );
+  if (n % d === 0) return String(n / d);
+  // Grams are read from a scale: use decimals rather than fractions such as 33⅓ g.
+  const factor = n >= d * 10 ? 10 : 100;
+  return String(Math.round((n * factor) / d) / factor);
+}
+
+function joinParts(unit, description) {
+  if (!unit) return description;
+  if (!description) return unit;
+  return description.startsWith(',') ? unit + description : unit + ' ' + description;
+}
+
 export function scaleIngredient(item, target, original) {
   if (!item.quantity || target === original) return item.raw;
-  const amount = display(item.quantity, target, original);
-  const range = item.upper ? '–' + display(item.upper, target, original) : '';
-  const rest = [item.unit, item.description].filter(Boolean).join(' ');
+  const grams = item.unit && /^(?:g|grams?|mg)$/i.test(item.unit);
+  const format = grams ? gramDisplay : display;
+  const amount = format(item.quantity, target, original);
+  const range = item.upper ? '–' + format(item.upper, target, original) : '';
+  const rest = joinParts(item.unit, item.description);
   const last = item.upper ?? item.quantity;
   const plural = last.numerator * target > last.denominator * original;
   const adjusted = rest.replace(
