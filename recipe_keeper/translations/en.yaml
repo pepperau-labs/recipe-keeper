@@ -1,0 +1,28 @@
+configuration:
+  git_url:
+    name: Cookbook Git URL
+    description: "Optional HTTPS clone URL for the recipes repository. Sync publishes every supported recipe and photo in the folder. Anyone with read access can see them."
+  git_username:
+    name: Forgejo username
+    description: "Account allowed to push to the cookbook’s main branch."
+  git_token:
+    name: Forgejo access token
+    description: "Use a token for a dedicated cookbook account with repository read and write access. Keep it out of URLs."
+  sync_minutes:
+    name: Sync interval in minutes
+    description: "Check for remote changes every 1 to 1,440 minutes. Local saves also trigger sync."
+  mqtt_enabled:
+    name: Publish Home Assistant sensors
+    description: "Send the daily title, recipe count and sync status to the Supervisor-provided MQTT broker."
+  time_zone:
+    name: Time zone
+    description: "IANA time zone for the daily recipe rotation, for example Australia/Sydney."
+  ollama_local_only:
+    name: Enable local-only Ollama
+    description: "Enable only after disabling cloud features on your Ollama server."
+  ollama_url:
+    name: Local Ollama URL
+    description: "HTTP address of a trusted private IPv4 host, including its port."
+  ollama_model:
+    name: Local model
+    description: "Name of an installed model. Use a vision model to read photos or scans."

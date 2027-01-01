@@ -57,7 +57,7 @@ Package a Home Assistant **app** with Ingress. Use the authenticated sidebar ses
 
 ### Two-way Git sync and entities
 
-Keep the app and household cookbook in separate private Forgejo repositories. The shared cookbook uses the main branch and a flat recipes directory. Git is optional. Markdown and photos on disk remain the working library. Store a bare Git repository and last successful revision in private app data. Never run a checkout in the cookbook. Only transfer supported Markdown and photo files, including unlinked photos. Never push app settings, raw import documents or tokens.
+Keep the app and cookbook in separate Forgejo repositories. Both are configured as public. Only sync material intended for publication. The shared cookbook uses the main branch and a flat recipes directory. Git is optional. Markdown and photos on disk remain the working library. Store a bare Git repository and last successful revision in private app data. Never run a checkout in the cookbook. Only transfer supported Markdown and photo files, including unlinked photos. Never push app settings, raw import documents or tokens.
 
 Compare each path with the last successful revision. Exchange one-sided edits and deletes, accept identical edits, and stop on conflicting changes including delete versus edit. Use ordinary fast-forward pushes. Keep local writes working offline. Retry at startup, after saves and deletions, on the configured interval and on demand. A missing previous revision on first connection means merge by filename without deleting files.
 
