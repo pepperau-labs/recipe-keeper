@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Recipe Keeper</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <strong
+          ><svg viewBox="0 0 32 32" aria-hidden="true">
+            <path
+              d="M16 9Q10 4 2 6v20q8-2 14 3 6-5 14-3V6q-8-2-14 3v20M7 12l4 1m-4 5 4 1m10-6 4-1m-4 7 4-1"
+            /></svg
+          >Recipe Keeper</strong
+        >
+        <span id="status">Local library</span>
+      </div>
+    </header>
+    <main class="wrap">
+      <p id="error" role="alert" hidden></p>
+      <section id="library">
+        <p class="eyebrow">Add a recipe</p>
+        <div class="sources">
+          <button id="link">
+            <svg viewBox="0 0 24 24">
+              <path d="m10 14 4-4M7 12l-2 2a4 4 0 0 0 6 6l3-3m-4-10 3-3a4 4 0 1 1 6 6l-2 2" /></svg
+            >Web link
+          </button>
+          <button id="pdf">
+            <svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg
+            >Upload PDF
+          </button>
+          <button id="photo">
+            <svg viewBox="0 0 24 24">
+              <path d="M3 7h4l2-3h6l2 3h4v13H3z" />
+              <circle cx="12" cy="13" r="4" /></svg
+            >Photo
+          </button>
+          <button id="manual">
+            <svg viewBox="0 0 24 24"><path d="m4 16 13-13 4 4L8 20l-5 1zM14 6l4 4" /></svg>Write by
+            hand
+          </button>
+        </div>
+        <input type="file" id="file" hidden />
+        <form id="web" hidden>
+          <input type="url" id="url" placeholder="https://…" required aria-label="Recipe URL" />
+          <button class="primary">Read page</button>
+        </form>
+        <p id="progress" role="status"></p>
+        <div class="heading">
+          <h1>Your cookbook</h1>
+          <input
+            type="search"
+            id="search"
+            aria-label="Search recipes"
+            placeholder="Search by title or ingredient"
+          />
+        </div>
+        <p id="skipped" hidden></p>
+        <div id="cards"></div>
+        <div id="empty" hidden>
+          <svg viewBox="0 0 160 118" aria-hidden="true">
+            <ellipse cx="80" cy="105" rx="65" ry="5" fill="#dfdac6" stroke="none" />
+            <g fill="#d75837" stroke="#8b361d">
+              <path
+                d="M78 46C28 19 9 66 33 91c16 17 43 17 53 11 24 7 52-17 45-42-4-16-22-28-44-17Z"
+              />
+              <path d="M78 46Q49 56 62 94M87 46q28 9 17 49" />
+            </g>
+            <path
+              d="M77 46Q60 43 51 51l18 1-6 10 19-11 17 8-7-11 19-2-24-5Q87 21 101 13L91 9Q78 21 77 46Z"
+              fill="#496345"
+              stroke="#344a31"
+            />
+            <path
+              d="M81 33Q48 38 48 12q27-2 33 21ZM89 35q10-22 36-16-5 19-36 16Z"
+              fill="#73835a"
+              stroke="#344a31"
+            />
+          </svg>
+          <h2>Save your first recipe</h2>
+          <p>Start with a link, a PDF, a photo or a family favourite you know by heart.</p>
+        </div>
+      </section>
+      <section id="review" hidden>
+        <div class="heading">
+          <h1>Review recipe</h1>
+          <button id="cancel">Discard draft</button>
+        </div>
+        <div class="columns">
+          <aside id="source">
+            <h2>Original</h2>
+            <div id="pages"></div>
+            <pre id="raw"></pre>
+          </aside>
+          <form id="draft">
+            <p id="advice" role="status"></p>
+            <button type="button" id="extract" hidden>Read with local AI</button>
+            <div class="recipe-title">
+              <label>Title<input id="title" required maxlength="200" /></label>
+              <label
+                >Servings<input
+                  id="servings"
+                  type="number"
+                  min="1"
+                  max="1000"
+                  step="1"
+                  placeholder="Optional"
+              /></label>
+            </div>
+            <section id="photoField" aria-label="Recipe photos">
+              <div class="photo-actions">
+                <button type="button" id="attach">+ Add photos</button>
+                <button type="button" id="websitePhoto" hidden>Add website photo</button>
+                <input
+                  id="attachments"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  hidden
+                />
+              </div>
+              <div id="previews"></div>
+              <small id="photoHelp" role="status"
+                >Up to six photos. The first appears on the cookbook card.</small
+              >
+            </section>
+            <label
+              >Source link (optional)<input
+                type="url"
+                id="sourceUrl"
+                placeholder="https://…" /></label
+            ><label
+              >Ingredients<textarea
+                id="ingredients"
+                rows="6"
+                required
+                placeholder="One ingredient per line"
+              ></textarea>
+            </label>
+            <details id="amountCheck">
+              <summary id="amountSummary">Check ingredient scaling</summary>
+              <p>
+                Double batch preview. Use one amount per line. Start with a number or fraction to
+                scale it.
+              </p>
+              <ul id="doublePreview"></ul>
+            </details>
+            <label
+              >Instructions<textarea
+                id="steps"
+                rows="7"
+                required
+                placeholder="One step per line"
+              ></textarea>
+            </label>
+            <label>Notes<textarea id="notes" rows="3"></textarea></label
+            ><button class="primary">Save recipe</button>
+          </form>
+        </div>
+      </section>
+      <section id="detail" hidden>
+        <button id="back">← Cookbook</button> <button id="edit">Edit</button>
+        <button id="remove">Delete</button>
+        <div id="hero">
+          <div>
+            <h1 id="name"></h1>
+            <div id="scaler">
+              <div class="quantity">
+                <label for="target" id="targetLabel">Servings</label>
+                <div class="stepper">
+                  <button id="less" aria-label="Decrease amount">−</button>
+                  <input id="target" type="number" min="0.25" max="4000" step="0.25" required />
+                  <button id="more" aria-label="Increase amount">+</button>
+                </div>
+              </div>
+              <div class="presets" aria-label="Recipe multiplier">
+                <button data-factor="0.5">½×</button><button data-factor="1">1×</button
+                ><button data-factor="1.5">1½×</button><button data-factor="2">2×</button>
+              </div>
+            </div>
+            <p id="scaleNotice" role="status"></p>
+            <a id="original" target="_blank" rel="noreferrer">Original recipe ↗</a>
+          </div>
+          <div id="gallery" hidden>
+            <img id="heroPhoto" alt="" />
+            <div id="thumbnails"></div>
+          </div>
+        </div>
+        <div class="columns">
+          <div>
+            <h2>Ingredients</h2>
+            <ul id="items"></ul>
+          </div>
+          <div>
+            <h2>Instructions</h2>
+            <ol id="method"></ol>
+            <p id="detailNotes"></p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

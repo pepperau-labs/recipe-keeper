@@ -1,0 +1,16 @@
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# App dependencies, local cookbook and test output
+node_modules/
+recipe_keeper/recipes/
+coverage/
+test-results/
+/dist/

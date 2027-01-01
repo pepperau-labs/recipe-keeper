@@ -1,0 +1,177 @@
+import { chromium } from 'playwright-core';
+import { PDFDocument } from 'pdf-lib';
+import { once } from 'node:events';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { cookbook } from '../src/server.js';
+
+const directory = mkdtempSync(join(tmpdir(), 'recipe-ui-'));
+const app = cookbook({ directory }).listen(0, '127.0.0.1');
+await once(app, 'listening');
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
+});
+try {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', (e) => {
+    console.log(e);
+    errors.push(e);
+  });
+  page.on('dialog', (dialog) => dialog.accept());
+  const origin = 'http://127.0.0.1:' + app.address().port;
+  await page.route('**/*', (route) => {
+    const url = route.request().url();
+    assert.ok(url.startsWith(origin + '/'), 'Unexpected network request');
+    if (url.endsWith('/api/page'))
+      return route.fulfill({
+        json: {
+          text: 'Lemon slice',
+          title: 'Lemon slice',
+          ingredients: ['½ cup coconut'],
+          steps: ['Chill for 2 hours'],
+        },
+      });
+    return route.continue();
+  });
+  await page.goto(origin + '/');
+  await page.waitForSelector('#empty');
+  const fits = async () =>
+    assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+  await fits();
+  await page.click('#link');
+  await page.fill('#url', 'https://example.org/lemon');
+  await page.click('#web button');
+  await page.click('#draft .primary');
+  await page.waitForSelector('#detail');
+  assert.equal(await page.innerText('#items li'), '½ cup coconut');
+  const files = readdirSync(directory);
+  assert.equal(files.length, 1);
+  assert.ok(files[0].endsWith('.md'));
+  const path = join(directory, files[0]);
+  writeFileSync(path, readFileSync(path, 'utf8').replace('½ cup', '1 cup'));
+  await page.click('#back');
+  await page.fill('#search', 'coconut');
+  await page.click('#cards button');
+  assert.equal(await page.innerText('#items li'), '1 cup coconut');
+  await page.click('#edit');
+  await page.fill('#notes', 'Family favourite');
+  await page.click('#draft .primary');
+  await page.waitForSelector('#detail');
+  assert.match(readFileSync(path, 'utf8'), /Family favourite/);
+  await page.click('#remove');
+  await page.waitForSelector('#empty');
+  assert.deepEqual(readdirSync(directory), []);
+  console.log('Link draft, Markdown save, external edit, search, update and delete passed');
+
+  const png = Buffer.from(
+    await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 500;
+      canvas.height = 200;
+      const ctx = canvas.getContext('2d');
+      ctx.font = '32px serif';
+      ctx.fillText('Lemon slice', 30, 50);
+      ctx.fillText('½ cup coconut', 30, 110);
+      return canvas.toDataURL().split(',')[1];
+    }),
+    'base64',
+  );
+  async function upload(kind, name, mimeType, buffer) {
+    const picking = page.waitForEvent('filechooser');
+    await page.click('#' + kind);
+    await (await picking).setFiles({ name, mimeType, buffer });
+    await page.waitForSelector('#pages img, #error:not([hidden])');
+    assert.equal(await page.innerText('#error'), '');
+    await fits();
+  }
+  await upload('photo', 'slice.png', 'image/png', png);
+  await page.click('#pages button');
+  await page.waitForSelector('#previews img');
+  await page.fill('#title', 'Photographed dish');
+  await page.fill('#servings', '4');
+  await page.fill('#ingredients', '⅓ cup rice\n1–2 eggs\nsalt to taste');
+  await page.fill('#steps', 'Cook for 10 minutes.');
+  await page.click('#amountSummary');
+  assert.match(await page.innerText('#doublePreview'), /⅔ cup rice/);
+  await page.click('#draft .primary');
+  await page.waitForSelector('#detail');
+  const note = join(
+    directory,
+    readdirSync(directory).find((name) => name.endsWith('.md')),
+  );
+  const saved = readFileSync(note, 'utf8');
+  assert.match(saved, /!\[Recipe photo\]\(photo-[a-f0-9]{64}\.jpg\)/);
+  await page.fill('#target', '12');
+  assert.equal(await page.innerText('#items li:first-child'), '1 cup rice');
+  assert.equal(await page.innerText('#items li:nth-child(2)'), '3–6 eggs');
+  assert.match(await page.innerText('#items li:last-child'), /salt to taste/);
+  assert.equal(await page.innerText('#method li'), 'Cook for 10 minutes.');
+  await page.click('[data-factor="0.5"]');
+  assert.equal(await page.inputValue('#target'), '2');
+  assert.equal(await page.innerText('#items li:first-child'), '⅙ cup rice');
+  await page.click('#more');
+  assert.equal(await page.inputValue('#target'), '3');
+  assert.equal(readFileSync(note, 'utf8'), saved);
+  await fits();
+  await page.reload();
+  await page.waitForSelector('#cards img');
+  await page.click('#cards button');
+  await page.waitForFunction(() => document.querySelector('#heroPhoto').naturalWidth > 0);
+  assert.equal(await page.inputValue('#target'), '4');
+  await page.click('#edit');
+  await page.setInputFiles('#attachments', {
+    name: 'another.png',
+    mimeType: 'image/png',
+    buffer: png,
+  });
+  await page.waitForSelector('#previews div:nth-child(2) img');
+  await page.click('#previews div:nth-child(2) button:first-of-type');
+  await page.click('#previews div:nth-child(2) button:last-of-type');
+  await page.click('#draft .primary');
+  await page.waitForSelector('#detail');
+  await page.click('#back');
+  console.log('Mobile serving controls, unchanged base file, photo attachment and reload passed');
+  for (const scan of [false, true]) {
+    const pdf = await PDFDocument.create();
+    for (const text of [
+      'Lemon slice\nIngredients\n½ cup coconut',
+      'Instructions\nChill for 2 hours',
+    ]) {
+      const sheet = pdf.addPage([500, 200]);
+      if (scan) sheet.drawImage(await pdf.embedPng(png));
+      else sheet.drawText(text, { x: 20, y: 150 });
+    }
+    await upload('pdf', 'slice.pdf', 'application/pdf', Buffer.from(await pdf.save()));
+    assert.equal(await page.locator('#pages img').count(), 2);
+    if (!scan) {
+      assert.match(await page.innerText('#raw'), /Chill for 2 hours/);
+      assert.equal(await page.inputValue('#title'), 'Lemon slice');
+      assert.equal(await page.inputValue('#ingredients'), '½ cup coconut');
+      assert.equal(await page.inputValue('#steps'), 'Chill for 2 hours');
+    }
+    await page.click('#cancel');
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.click('#manual');
+  await page.fill('#title', 'Test');
+  await page.fill('#ingredients', '250 ml water');
+  await page.fill('#steps', 'Boil.');
+  await page.click('#draft .primary');
+  await page.waitForSelector('#detail');
+  await fits();
+  assert.equal(await page.innerText('#targetLabel'), 'Batches');
+  await page.click('[data-factor="2"]');
+  assert.equal(await page.innerText('#items li'), '500 ml water');
+  await page.click('[data-factor="1"]');
+  assert.equal(await page.innerText('#items li'), '250 ml water');
+  assert.deepEqual(errors, []);
+  console.log('Photo, text and scanned PDF previews, manual save and responsive layout passed');
+} finally {
+  await browser.close();
+  app.close();
+  rmSync(directory, { recursive: true, force: true });
+}
