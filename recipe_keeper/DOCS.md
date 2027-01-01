@@ -65,8 +65,22 @@ Look for **Recipe Keeper** under the MQTT integration. The expected entity IDs a
 | `sensor.recipe_keeper_recipe_of_the_day` | Today's title or “No recipes”. The app rotates through filenames at local midnight in the configured time zone. A changed library can change the pick. |
 | `sensor.recipe_keeper_recipe_count` | Number of readable recipes |
 | `sensor.recipe_keeper_sync_status` | `disabled`, `pending`, `syncing`, `synced`, `conflict` or `error` |
+| `sensor.recipe_keeper_menu_mon` … `sensor.recipe_keeper_menu_sun` | Recipes planned for that weekday of the current week (`Nothing planned` when empty). Attributes include `date`, `label` and `recipes`. |
 
-The broker retains these three state values and device availability. Users who can read those topics can see the daily title. The app never publishes ingredients, photos, instructions, file paths or credentials. Use a trusted broker. One Recipe Keeper instance per MQTT discovery namespace is supported.
+The broker retains these state values, menu attributes and device availability. Users who can read those topics can see recipe titles. The app never publishes ingredients, photos, instructions, file paths or credentials. Use a trusted broker. One Recipe Keeper instance per MQTT discovery namespace is supported.
+
+## Food calendar and weekly menu
+
+Open the **Food calendar** tab in Recipe Keeper. Use **Week menu** to see Monday to Sunday or **Month calendar** to see a month grid. Click **+ Add recipe** on any day (or a day number in Month view) to tick several recipes at once from the picker. The **Quick add** strip adds the selected recipe to any weekday in one tap. **Copy week to next week** duplicates the current week to the following week.
+
+Menus are saved in `/data/mealplan.json` in the app's data storage, outside the cookbook folder. They are never committed or pushed to Git.
+
+To show the menu in Home Assistant as a real calendar:
+
+1. In Home Assistant go to **Settings → Devices & services → Add integration → Local Calendar**. Enter the name `Recipe Keeper Food` and choose **Create an empty calendar**. Home Assistant creates a calendar entity (by default `calendar.recipe_keeper_food`).
+2. In Recipe Keeper's Configuration tab keep `calendar_entity` set to that entity ID (or leave blank to keep menus in Recipe Keeper only). Save and restart the app.
+
+Planned meals appear as all-day events on that Local Calendar and can be added to any dashboard Calendar card or viewed in Home Assistant's **Calendar** sidebar panel. Recipe Keeper syncs only events it created (tagged with `[Recipe Keeper]` in the description) and never removes events you add by hand. Recipe Keeper uses Supervisor's Home Assistant API access (`homeassistant_api: true` in the app manifest) — you never put a Home Assistant token in options.
 
 Paste this into a manual dashboard card.
 

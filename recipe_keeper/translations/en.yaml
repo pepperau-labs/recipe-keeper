@@ -13,7 +13,10 @@ configuration:
     description: "Check for remote changes every 1 to 1,440 minutes. Local saves also trigger sync."
   mqtt_enabled:
     name: Publish Home Assistant sensors
-    description: "Send the daily title, recipe count and sync status to the Supervisor-provided MQTT broker."
+    description: "Send the daily title, recipe count, sync status and Monday–Sunday menu to the Supervisor-provided MQTT broker."
+  calendar_entity:
+    name: Food calendar entity
+    description: "Local Calendar entity in Home Assistant that holds your weekly menu, for example calendar.recipe_keeper_food. Leave blank to keep menus in Recipe Keeper only."
   time_zone:
     name: Time zone
     description: "IANA time zone for the daily recipe rotation, for example Australia/Sydney."

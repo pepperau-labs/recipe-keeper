@@ -2,7 +2,7 @@ name: Recipe Keeper
 slug: recipe_keeper
 url: https://github.com/pepperau-labs/recipe-keeper
 description: A shared household cookbook for recipes from the web, PDFs and photos.
-version: "0.5.0"
+version: "0.6.0"
 arch:
   - aarch64
   - amd64
@@ -12,6 +12,7 @@ ingress: true
 ingress_port: 8099
 panel_icon: mdi:book-open-page-variant
 panel_title: Recipe Keeper
+homeassistant_api: true
 services:
   - mqtt:want
 options:
@@ -27,6 +28,7 @@ options:
   openai_base_url: ""
   openai_api_key: ""
   openai_model: ""
+  calendar_entity: "calendar.recipe_keeper_food"
 schema:
   git_url: str?
   git_username: str?
@@ -40,6 +42,7 @@ schema:
   openai_base_url: str?
   openai_api_key: password?
   openai_model: str?
+  calendar_entity: str?
 map:
   - type: app_config
     read_only: false

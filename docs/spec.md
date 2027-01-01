@@ -53,7 +53,7 @@ A second household member searches for `lemon` after an app restart. Exactly one
 
 ### Home Assistant and storage
 
-Package a Home Assistant **app** with Ingress. Use the authenticated sidebar session, accept requests only from the Ingress gateway in the container, use relative URLs and expose no host port. Development listens on loopback. Keep the web UI and API in one Node.js process. Give it read/write access only to its own app configuration folder for the cookbook. The baseline needs no access to Home Assistant Core.
+Package a Home Assistant **app** with Ingress. Use the authenticated sidebar session, accept requests only from the Ingress gateway in the container, use relative URLs and expose no host port. Development listens on loopback. Keep the web UI and API in one Node.js process. Give it read/write access only to its own app configuration folder for the cookbook, plus Supervisor-mediated Home Assistant API access (`homeassistant_api: true`) for syncing the weekly menu to a Local Calendar entity — no Home Assistant token is stored in app options.
 
 ### Two-way Git sync and entities
 
@@ -61,7 +61,11 @@ Keep the app and cookbook in separate Forgejo repositories. Both are configured 
 
 Compare each path with the last successful revision. Exchange one-sided edits and deletes, accept identical edits, and stop on conflicting changes including delete versus edit. Use ordinary fast-forward pushes. Keep local writes working offline. Retry at startup, after saves and deletions, on the configured interval and on demand. A missing previous revision on first connection means merge by filename without deleting files.
 
-The optional MQTT device publishes the daily recipe title, readable recipe count and Git status. Choose a daily title in filename order using the configured calendar date. Publish discovery on connect and on Home Assistant restart, with retained availability and sensor states. All recipe editing stays in the sidebar app.
+The optional MQTT device publishes the daily recipe title, readable recipe count, Git status and seven weekday menu sensors (`sensor.recipe_keeper_menu_mon` … `sun` with title-only attributes). Choose a daily title in filename order using the configured calendar date. Publish discovery on connect and on Home Assistant restart, with retained availability and sensor states. All recipe editing stays in the sidebar app.
+
+### Food calendar and weekly menu
+
+Store meal plans keyed by ISO date (`YYYY-MM-DD`) in `/data/mealplan.json` (outside the cookbook folder so Git sync never publishes them). Support a Week menu view (Monday–Sunday), a Month calendar view, a multi-select recipe picker per day, one-tap quick add to a weekday, item removal, week/month navigation and copying a week to the next. The Week and Month views read and write the same store. Reconcile planned meals into a Home Assistant **Local Calendar** entity as one all-day event per date (`summary` lists dishes, `dtstart` is the date, `dtend` is the exclusive next day) over Supervisor's authenticated WebSocket/HTTP proxy. Mark Recipe Keeper events with `[Recipe Keeper]` in their description so hand-added events on the same calendar are never deleted. Reconciliation is idempotent and never blocks local menu saves when Home Assistant is unreachable.
 
 ### File contract
 

@@ -8,9 +8,11 @@ import { join } from 'node:path';
 import { cookbook } from '../src/server.js';
 
 const directory = mkdtempSync(join(tmpdir(), 'recipe-ui-'));
+const mealplanDir = mkdtempSync(join(tmpdir(), 'recipe-ui-mp-'));
 const cloudCalls = [];
 const app = cookbook({
   directory,
+  mealplanDir,
   cloud: {
     endpoint: 'https://openai.example.test/v1/chat/completions',
     model: 'gpt-test',
@@ -312,10 +314,71 @@ try {
   assert.equal(await page.innerText('#items li:first-child'), '562.5 g plain flour, sifted');
   assert.ok((await page.innerText('#items li:last-child')).startsWith('[?] 100 ml milk'));
   await fits();
+
+  // Food calendar & weekly menu: multi-pick recipes, persist across reload, quick assign,
+  // remove, month view, navigation, copy week to next week, dark mode and mobile fit.
+  await page.click('#back');
+  await page.click('#tabMenu');
+  await page.waitForSelector('#menu:not([hidden])');
+  assert.equal(await page.locator('.menu-day').count(), 7);
+  await fits();
+
+  await page.locator('.menu-day').nth(0).locator('[data-add-day]').click();
+  await page.waitForSelector('#pickerDialog[open]');
+  await page.locator('#pickerList input[type="checkbox"]').nth(0).check();
+  await page.locator('#pickerList input[type="checkbox"]').nth(1).check();
+  await fits();
+  await page.click('#pickerSave');
+  await page.waitForFunction(() => !document.getElementById('pickerDialog').open);
+  await page.waitForFunction(() => document.querySelectorAll('.menu-day')[0].querySelectorAll('.menu-item').length === 2);
+  assert.match(await page.innerText('#menuStatus'), /Saved/);
+
+  await page.reload();
+  await page.click('#tabMenu');
+  await page.waitForSelector('.menu-day');
+  assert.equal(await page.locator('.menu-day').nth(0).locator('.menu-item').count(), 2);
+
+  const quickOption = await page.locator('#quickRecipe option').nth(2).innerText();
+  await page.selectOption('#quickRecipe', { index: 2 });
+  await page.locator('.quick-day').nth(2).click();
+  await page.waitForFunction((title) => document.querySelectorAll('.menu-day')[2].innerText.includes(title), quickOption);
+
+  await page.locator('.menu-day').nth(0).locator('.menu-remove').nth(0).click();
+  await page.waitForFunction(() => document.querySelectorAll('.menu-day')[0].querySelectorAll('.menu-item').length === 1);
+
+  await page.click('#modeMonth');
+  await page.waitForSelector('#monthGrid:not([hidden])');
+  assert.ok((await page.locator('.cal-cell').count()) >= 28);
+  assert.ok(await page.locator('#monthGrid .menu-chip').count() > 0);
+  await fits();
+
+  await page.click('#modeWeek');
+  const labelBefore = await page.innerText('#menuPeriodLabel');
+  await page.click('#copyWeekNext');
+  await page.waitForFunction(() => document.getElementById('menuStatus').textContent.includes('Copied'));
+  await page.click('#menuNext');
+  await page.waitForFunction((prev) => document.getElementById('menuPeriodLabel').textContent !== prev, labelBefore);
+  assert.equal(await page.locator('.menu-day').nth(0).locator('.menu-item').count(), 1);
+  assert.ok((await page.locator('.menu-day').nth(2).innerText()).includes(quickOption));
+  await page.click('#menuToday');
+  await page.waitForFunction((prev) => document.getElementById('menuPeriodLabel').textContent === prev, labelBefore);
+
+  // Open a recipe from the day card and come back to the calendar tab
+  await page.locator('.menu-day').nth(0).locator('.menu-open').nth(0).click();
+  await page.waitForSelector('#detail:not([hidden])');
+  await page.click('#tabMenu');
+  await page.waitForSelector('#menu:not([hidden])');
+  await page.click('#themeToggle');
+  assert.equal(await page.getAttribute('html', 'data-theme'), 'dark');
+  await fits();
+  await page.click('#themeToggle');
+  await page.click('#tabCookbook');
+  await page.waitForSelector('#library:not([hidden])');
   assert.deepEqual(errors, []);
   console.log('Photo, text and scanned PDF previews, manual save and responsive layout passed');
 } finally {
   await browser.close();
   app.close();
   rmSync(directory, { recursive: true, force: true });
+  rmSync(mealplanDir, { recursive: true, force: true });
 }

@@ -1,4 +1,7 @@
 import { connect } from 'mqtt';
+import { weekDatesISO } from './mealplan.js';
+
+export { weekDatesISO };
 
 const topic = 'recipe_keeper';
 const availability = topic + '/availability';
@@ -6,6 +9,15 @@ const sensors = [
   ['recipe_of_the_day', 'Recipe of the day', 'mdi:silverware-fork-knife'],
   ['recipe_count', 'Recipe count', 'mdi:book-open-page-variant'],
   ['sync_status', 'Sync status', 'mdi:sync'],
+];
+const menuDays = [
+  ['mon', 'Monday'],
+  ['tue', 'Tuesday'],
+  ['wed', 'Wednesday'],
+  ['thu', 'Thursday'],
+  ['fri', 'Friday'],
+  ['sat', 'Saturday'],
+  ['sun', 'Sunday'],
 ];
 
 export function dailyRecipe(recipes, timeZone, date = new Date()) {
@@ -22,8 +34,19 @@ export function dailyRecipe(recipes, timeZone, date = new Date()) {
   return sorted[day % sorted.length];
 }
 
+function dayLabel(iso) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'UTC',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  }).formatToParts(new Date(iso + 'T12:00:00Z'));
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  return `${map.weekday} ${map.day} ${map.month}`;
+}
+
 export function discovery() {
-  return sensors.map(([id, name, icon]) => ({
+  const base = sensors.map(([id, name, icon]) => ({
     topic: 'homeassistant/sensor/' + topic + '/' + id + '/config',
     config: {
       name,
@@ -35,6 +58,20 @@ export function discovery() {
       device: { identifiers: [topic], name: 'Recipe Keeper' },
     },
   }));
+  const menu = menuDays.map(([key, label]) => ({
+    topic: 'homeassistant/sensor/' + topic + '/menu_' + key + '/config',
+    config: {
+      name: 'Menu ' + label,
+      icon: 'mdi:calendar-month',
+      unique_id: topic + '_menu_' + key,
+      default_entity_id: 'sensor.recipe_keeper_menu_' + key,
+      state_topic: topic + '/menu_' + key,
+      json_attributes_topic: topic + '/menu_' + key + '/attr',
+      availability_topic: availability,
+      device: { identifiers: [topic], name: 'Recipe Keeper' },
+    },
+  }));
+  return [...base, ...menu];
 }
 
 export async function supervisorBroker(token) {
@@ -59,7 +96,10 @@ export function publishSensors(
   snapshot,
   broker = () => supervisorBroker(process.env.SUPERVISOR_TOKEN),
   connectClient = connect,
+  options = {},
 ) {
+  const timeZone = options.timeZone || 'Australia/Sydney';
+  const nowFn = options.now || (() => new Date());
   let client,
     stopped = false,
     connecting = false,
@@ -67,17 +107,36 @@ export function publishSensors(
   function update(force = false) {
     if (!client?.connected) return;
     try {
-      const { daily, count, sync } = snapshot();
-      const values = {
-        recipe_of_the_day: daily?.title || 'No recipes',
-        recipe_count: String(count),
-        sync_status: sync.status,
+      const snap = snapshot();
+      const { daily, count, sync, mealplan } = snap;
+      const payloads = {
+        [topic + '/recipe_of_the_day']: daily?.title || 'No recipes',
+        [topic + '/recipe_count']: String(count),
+        [topic + '/sync_status']: sync.status,
       };
-      for (const [key, value] of Object.entries(values)) {
-        if (force || last[key] !== value)
-          client.publish(topic + '/' + key, value, { qos: 1, retain: true });
+      const dates = weekDatesISO(timeZone, nowFn());
+      for (let i = 0; i < 7; i++) {
+        const key = 'menu_' + menuDays[i][0];
+        const date = dates[i];
+        const items = mealplan?.entries?.[date] || [];
+        const titles = items.map((x) => x.title).filter(Boolean);
+        const joined = titles.join(', ');
+        payloads[topic + '/' + key] = joined
+          ? joined.length > 255
+            ? joined.slice(0, 252) + '…'
+            : joined
+          : 'Nothing planned';
+        payloads[topic + '/' + key + '/attr'] = JSON.stringify({
+          date,
+          label: dayLabel(date),
+          recipes: titles,
+          count: titles.length,
+        });
       }
-      last = values;
+      for (const [ch, value] of Object.entries(payloads)) {
+        if (force || last[ch] !== value) client.publish(ch, value, { qos: 1, retain: true });
+      }
+      last = payloads;
     } catch {
       console.warn('Could not read the cookbook for MQTT.');
     }

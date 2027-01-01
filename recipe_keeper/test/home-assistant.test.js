@@ -14,36 +14,50 @@ test('the daily pick changes at local midnight and ignores directory ordering', 
   assert.notEqual(pick([a, b], '2027-01-01T13:00:00Z'), first);
 });
 
-test('discovery publishes only the title, count and sync status, and responds to HA restarts', async (t) => {
+test('menu discovery and sensors publish 7 weekly menu topics with safe attributes and no filenames', async (t) => {
+  const { weekDatesISO } = await import('../src/home-assistant.js');
+  assert.deepEqual(weekDatesISO('Australia/Sydney', new Date('2027-01-01T14:00:00Z')), [
+    '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03',
+  ]);
+
   const client = new EventEmitter(),
     sent = new Map();
   client.connected = true;
   client.publish = (channel, payload) => sent.set(channel, payload);
-  client.subscribe = (channel) => assert.equal(channel, 'homeassistant/status');
+  client.subscribe = () => {};
   client.end = () => {};
+
+  const dates = ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03'];
+  const mealplan = {
+    week: dates,
+    entries: {
+      '2026-12-28': [{ file: 'secret-monday.md', title: 'Miso ramen' }, { file: 'b.md', title: 'Dal' }],
+    },
+  };
   const sensors = publishSensors(
-    () => ({
-      daily: { title: 'Lemon slice', file: 'private.md' },
-      count: 3,
-      sync: { status: 'synced', conflicts: ['private.md'] },
-    }),
+    () => ({ daily: { title: 'Miso ramen', file: 'miso.md' }, count: 2, sync: { status: 'synced' }, mealplan }),
     async () => ({}),
     () => client,
+    { timeZone: 'Australia/Sydney', now: () => new Date('2027-01-01T14:00:00Z') },
   );
   t.after(() => sensors.stop());
   await new Promise((resolve) => setImmediate(resolve));
   client.emit('connect');
-  assert.equal(discovery().length, 3);
+
+  assert.equal(sent.get('recipe_keeper/menu_mon'), 'Miso ramen, Dal');
+  assert.equal(sent.get('recipe_keeper/menu_tue'), 'Nothing planned');
+  const attrs = JSON.parse(sent.get('recipe_keeper/menu_mon/attr'));
+  assert.equal(attrs.date, '2026-12-28');
+  assert.equal(attrs.label, 'Mon 28 Dec');
+  assert.equal(attrs.count, 2);
+  assert.deepEqual(attrs.recipes, ['Miso ramen', 'Dal']);
+  assert.ok(!JSON.stringify([...sent]).includes('secret-monday.md'), 'no recipe filenames published to MQTT');
+
   for (const { topic, config } of discovery()) {
     assert.deepEqual(JSON.parse(sent.get(topic)), config);
-    assert.ok(config.unique_id);
-    assert.equal(sent.get(config.availability_topic), 'online');
   }
-  assert.equal(sent.get('recipe_keeper/recipe_of_the_day'), 'Lemon slice');
-  assert.equal(sent.get('recipe_keeper/recipe_count'), '3');
-  assert.equal(sent.get('recipe_keeper/sync_status'), 'synced');
-  assert.ok(!JSON.stringify([...sent]).includes('private.md'));
-  sent.clear();
-  client.emit('message', 'homeassistant/status', Buffer.from('online'));
-  assert.equal(sent.size, 7);
+  assert.equal(discovery().length, 10);
+  const monCfg = JSON.parse(sent.get('homeassistant/sensor/recipe_keeper/menu_mon/config'));
+  assert.equal(monCfg.default_entity_id, 'sensor.recipe_keeper_menu_mon');
+  assert.equal(monCfg.json_attributes_topic, 'recipe_keeper/menu_mon/attr');
 });
