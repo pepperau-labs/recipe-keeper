@@ -1,3 +1,5 @@
+import { dailyRecipe, publishSensors } from './home-assistant.js';
+import { syncConfig, syncController } from './sync.js';
 import { readPhoto } from './photos.js';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -43,8 +45,32 @@ async function bodyOf(req) {
   throw new InputError('Invalid input.');
 }
 
-export function cookbook({ directory, ingress = false, provider = null }) {
+export function cookbook({
+  directory,
+  ingress = false,
+  provider = null,
+  git = null,
+  mqtt = false,
+  interval,
+  timeZone = 'Australia/Sydney',
+}) {
   const folder = openFolder(directory);
+  new Intl.DateTimeFormat('en', { timeZone });
+  let sensors;
+  const sync = syncController(git, interval, () => sensors?.update());
+  function summary(recipes = folder.list().recipes) {
+    const daily = dailyRecipe(recipes, timeZone);
+    return {
+      daily: daily ? { title: daily.title, file: daily.file } : null,
+      count: recipes.length,
+      sync: sync.status(),
+    };
+  }
+  function modified() {
+    sync.schedule();
+    sensors?.update();
+  }
+  if (mqtt) sensors = publishSensors(summary);
   const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -80,20 +106,30 @@ export function cookbook({ directory, ingress = false, provider = null }) {
           res.writeHead(200, { 'Content-Type': photo.type });
           return res.end(photo.bytes);
         }
-        if (path === '/api/library')
+        if (path === '/api/library') {
+          const result = folder.list();
           return json(200, {
             model: provider?.model ?? null,
-            ...folder.list(),
+            ...result,
+            ...summary(result.recipes),
           });
+        }
+        if (path === '/api/sync') return json(200, sync.status());
       }
       if (req.method === 'POST') {
         const input = await bodyOf(req);
         if (path === '/api/page') return json(200, await readPage(input.url));
         if (path === '/api/web-photo') return json(200, await readWebPhoto(input.url));
         if (path === '/api/local') return json(200, await extractLocal(provider, input));
-        if (path === '/api/recipes') return json(200, folder.save(input));
+        if (path === '/api/sync') return json(200, await sync.run());
+        if (path === '/api/recipes') {
+          const recipe = folder.save(input);
+          modified();
+          return json(200, recipe);
+        }
         if (path === '/api/remove') {
           folder.remove(input);
+          modified();
           return json(200, { removed: true });
         }
       }
@@ -109,6 +145,11 @@ export function cookbook({ directory, ingress = false, provider = null }) {
       });
     }
   });
+  server.once('listening', () => sync.run());
+  server.once('close', () => {
+    sync.stop();
+    sensors?.stop();
+  });
   return server;
 }
 
@@ -121,8 +162,27 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         ollama_local_only: process.env.OLLAMA_LOCAL_ONLY === 'true',
         ollama_url: process.env.OLLAMA_URL,
         ollama_model: process.env.OLLAMA_MODEL,
+        git_url: process.env.FORGEJO_URL,
+        git_username: process.env.FORGEJO_USERNAME,
+        git_token: process.env.FORGEJO_TOKEN,
+        time_zone: process.env.TZ,
       };
-  const server = cookbook({ ingress, directory: dir, provider: localModel(settings) });
+  let git;
+  try {
+    git = syncConfig(settings, dir, ingress ? '/data' : '.recipe-keeper', ingress);
+  } catch {
+    git = { error: 'Check the Git clone URL, username and token in app settings.' };
+  }
+  const server = cookbook({
+    ingress,
+    directory: dir,
+    provider: localModel(settings),
+    git,
+    timeZone: settings.time_zone || 'Australia/Sydney',
+    mqtt: ingress && settings.mqtt_enabled,
+    interval: (settings.sync_minutes || 5) * 60000,
+  });
+  process.once('SIGTERM', () => server.close());
   server.listen(8099, ingress ? '0.0.0.0' : '127.0.0.1', () =>
     console.log(
       ingress ? 'Recipe Keeper ready for Ingress' : 'Recipe Keeper at http://127.0.0.1:8099/',

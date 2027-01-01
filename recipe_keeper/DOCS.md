@@ -2,9 +2,68 @@
 
 ## Install as a local Home Assistant app
 
-On a Home Assistant installation that supports apps, place the `recipe_keeper` folder under the local apps directory. Include the Dockerfile, config, package manifests, public and src directories. Leave out node_modules and personal recipes. Follow the [local app tutorial](https://developers.home-assistant.io/docs/apps/tutorial/) to refresh the app store, install Recipe Keeper, start it and enable **Show in sidebar**.
+Download the Recipe Keeper app ZIP from the [private releases page](https://git.int.pprbry.net/pepperau-labs/recipe-keeper/releases). Extract the `recipe_keeper` folder into the Home Assistant OS local apps share. The result should be `local_apps/recipe_keeper/config.yaml`, with the Dockerfile next to it. Older systems may label this share `addons`. The [Home Assistant local app tutorial](https://developers.home-assistant.io/docs/apps/tutorial/) covers access via Samba or Terminal & SSH.
+
+Open **Settings → Apps → App store**, refresh the store and find **Recipe Keeper** under **Local apps**. Install it, start it and enable **Show in sidebar**. The local build needs internet access to download the base container image and packages. For updates, replace the app code folder, refresh the store and update or rebuild. Personal recipes live separately.
+
+This is the installation path for a private Forgejo project. Adding the repository URL directly in the store requires Supervisor to have read access to the source. Your signed-in browser session does not grant that access.
 
 The app expects Home Assistant Ingress on port 8099 and publishes no host port. Anyone with access to this app can change the same recipes. It does not request Home Assistant Core API privileges.
+
+## Connect the private Forgejo cookbook
+
+The [application repository](https://git.int.pprbry.net/pepperau-labs/recipe-keeper) supplies the code. The [household repository](https://git.int.pprbry.net/pepperau-labs/recipes) supplies the recipes. New recipes belong in the latter, directly under `recipes/` on `main`. Both are private. The Home Assistant machine must be able to resolve the Forgejo hostname, reach it over HTTPS and trust its certificate.
+
+1. Back up the cookbook folder. Start with an empty app folder if the Git copy is authoritative. Check who has access to the private recipes repository.
+2. Give a dedicated Forgejo account write access to the **recipes** repository only. Generate a token for that account with repository read/write access. Keep it in the app’s Configuration tab. Do not put it in the clone URL, Git, a dashboard or a screenshot.
+3. Set the options below in **Settings → Apps → Recipe Keeper → Configuration**, keeping any Ollama settings. Fill in the two credential fields in the app. Save and restart.
+
+```yaml
+git_url: "https://git.int.pprbry.net/pepperau-labs/recipes.git"
+git_username: "YOUR_FORGEJO_ACCOUNT"
+git_token: "YOUR_FORGEJO_TOKEN"
+sync_minutes: 5
+time_zone: Australia/Sydney
+mqtt_enabled: false
+```
+
+4. Open the sidebar app. **Synced with Forgejo** indicates a successful exchange. With the starter cookbook, Lemon Slice and Lemon Water appear. Edit a note in Forgejo and press **Sync now** to import the change. Save a change in the app and check the resulting commit on main.
+
+### Sync behaviour
+
+The app fetches on startup, every 1–1,440 minutes as configured, and shortly after a local save or deletion. **Sync now** performs the same exchange. Saving still works without a network connection. The next successful pass picks up offline edits. Leaving `git_url` empty disables sync.
+
+The first exchange combines files present on just one side. Subsequent exchanges compare each file with the last successful Git commit. Independent changes merge. A deletion propagates when the other copy is unchanged. If a previously populated folder with multiple files becomes completely empty, sync pauses to guard against a missing mount. Only supported Markdown and photo files at the top level of the cookbook are transferred. This includes unlinked photos. Keep unrelated files elsewhere. Git history can retain content after it is deleted. No app settings or tokens belong in the cookbook. The local Git history lives separately in the app’s private data folder.
+
+If both copies of a file changed, the app pauses the exchange and lists the filenames. Compare them in Forgejo and the app’s public configuration folder. Back up both copies, then give both sides identical content. To keep both versions, also copy one under another name. Press **Sync now**. A malformed Markdown file or symbolic link must be fixed before sync can continue. Never force-push the recipes branch. If you restore an older backup, disable sync first and reconcile the files before reconnecting.
+
+## Add Home Assistant entities
+
+This step is optional. Install and start the **Mosquitto broker** app on Home Assistant OS. Configure the [MQTT integration](https://www.home-assistant.io/integrations/mqtt/) under **Settings → Devices & services** with discovery enabled and the default `homeassistant` discovery prefix. Set `mqtt_enabled` to `true` in Recipe Keeper, then save and restart. The app obtains broker settings from Supervisor. It needs no Home Assistant administrator API token.
+
+Look for **Recipe Keeper** under the MQTT integration. The expected entity IDs are listed below. If a name was already taken or you renamed an entity, use the ID Home Assistant assigned.
+
+| Sensor | State |
+| --- | --- |
+| `sensor.recipe_keeper_recipe_of_the_day` | Today's title or “No recipes”. The app rotates through filenames at local midnight in the configured time zone. A changed library can change the pick. |
+| `sensor.recipe_keeper_recipe_count` | Number of readable recipes |
+| `sensor.recipe_keeper_sync_status` | `disabled`, `pending`, `syncing`, `synced`, `conflict` or `error` |
+
+The broker retains these three state values and device availability. Users who can read those topics can see the daily title. The app never publishes ingredients, photos, instructions, file paths or credentials. Use a trusted broker. One Recipe Keeper instance per MQTT discovery namespace is supported.
+
+Paste this into a manual dashboard card.
+
+```yaml
+type: entities
+title: Kitchen
+entities:
+  - entity: sensor.recipe_keeper_recipe_of_the_day
+    name: Recipe of the day
+  - entity: sensor.recipe_keeper_recipe_count
+    name: Saved recipes
+  - entity: sensor.recipe_keeper_sync_status
+    name: Forgejo sync
+```
 
 ## Use your files
 

@@ -45,12 +45,23 @@ A second household member searches for `lemon` after an app restart. Exactly one
 21. As a cook, I want to attach photos of a dish and choose its cover so I can recognise it in the cookbook.
 22. As a cook, I want to scale a recipe up or down for the people at the table without changing the original.
 23. As a cook, I want to preview which amounts scale so I can correct ambiguous lines before saving.
+24. As a cook, I want a recipe added through Git to appear in Home Assistant, and changes made in the kitchen to reach Forgejo.
+25. As a household member, I want competing edits to stop for review before either copy is overwritten.
+26. As a Home Assistant user, I want a daily suggestion, library count and sync health on my dashboard.
 
 ## Implementation decisions
 
 ### Home Assistant and storage
 
 Package a Home Assistant **app** with Ingress. Use the authenticated sidebar session, accept requests only from the Ingress gateway in the container, use relative URLs and expose no host port. Development listens on loopback. Keep the web UI and API in one Node.js process. Give it read/write access only to its own app configuration folder for the cookbook. The baseline needs no access to Home Assistant Core.
+
+### Two-way Git sync and entities
+
+Keep the app and household cookbook in separate private Forgejo repositories. The shared cookbook uses the main branch and a flat recipes directory. Git is optional. Markdown and photos on disk remain the working library. Store a bare Git repository and last successful revision in private app data. Never run a checkout in the cookbook. Only transfer supported Markdown and photo files, including unlinked photos. Never push app settings, raw import documents or tokens.
+
+Compare each path with the last successful revision. Exchange one-sided edits and deletes, accept identical edits, and stop on conflicting changes including delete versus edit. Use ordinary fast-forward pushes. Keep local writes working offline. Retry at startup, after saves and deletions, on the configured interval and on demand. A missing previous revision on first connection means merge by filename without deleting files.
+
+The optional MQTT device publishes the daily recipe title, readable recipe count and Git status. Choose a daily title in filename order using the configured calendar date. Publish discovery on connect and on Home Assistant restart, with retained availability and sensor states. All recipe editing stays in the sidebar app.
 
 ### File contract
 
@@ -126,6 +137,8 @@ Test the workflow through the web UI and API, using original fixtures and record
 | Serving changes | Halve, double and reset a recipe. Check the original file is byte-for-byte unchanged and both ends of a range scale. |
 | Image persistence | Pick a cover, reopen offline and confirm the gallery. Remove a link and verify a shared file remains usable. |
 | Conflicting changes | Save an external edit while the web editor is open. Stale saves and deletes must fail without changing the external edit. |
+| Git round trip | Save in the sidebar, verify the commit on main, edit in Forgejo and confirm it arrives locally. Test offline recovery, disjoint edits, conflicts and delete propagation. |
+| Entity discovery | Restart Home Assistant, verify that the three sensors reappear, advance past local midnight and check the next title. |
 | Home Assistant and recovery | Open from the sidebar on mobile and desktop. Reject direct access. Restart and restore a backup, then search and open offline. |
 
 ## Out of scope

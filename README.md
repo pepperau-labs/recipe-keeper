@@ -4,6 +4,18 @@ A Home Assistant sidebar cookbook with one Markdown file per recipe. You can edi
 
 Read the [first-release spec](docs/spec.md), inspect [a sample recipe](examples/Lemon%20slice.md) or follow the [Home Assistant setup guide](recipe_keeper/DOCS.md).
 
+## Home Assistant OS and Forgejo
+
+Install the [private app ZIP](https://git.int.pprbry.net/pepperau-labs/recipe-keeper/releases) via Local apps. Follow the [setup guide](recipe_keeper/DOCS.md) for credentials, sync behaviour, recovery and a dashboard card. The [separate recipes repository](https://git.int.pprbry.net/pepperau-labs/recipes) holds the cookbook. The app code and container image never include the working library.
+
+For two-way development sync, use a dedicated recipe folder and a Git credential helper that already has write access. Run the following from the app directory. This can publish **all supported files** in that folder and propagate deletions. Without the URL the server stays local-only.
+
+```sh
+FORGEJO_URL=https://git.int.pprbry.net/pepperau-labs/recipes.git npm run dev
+```
+
+The Git CLI must be installed for sync. If a helper is unavailable, the server also accepts `FORGEJO_USERNAME` and `FORGEJO_TOKEN` in its environment. Ignore the private Git cache under `.recipe-keeper/`. The optional Home Assistant MQTT sensors use Supervisor service discovery on Home Assistant OS.
+
 ## Run locally
 
 Use Node.js 22.13 or later. With nvm installed, run these commands from the project root.

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { InputError } from './imports.js';
 
 const maxSize = 2 * 1024 * 1024;
-const photoName = /^[\p{L}\p{N}][\p{L}\p{N}_.-]{0,144}\.(?:jpe?g|png|webp)$/iu;
+export const photoName = /^[\p{L}\p{N}][\p{L}\p{N}_.-]{0,144}\.(?:jpe?g|png|webp)$/iu;
 const nameFor = (bytes) => 'photo-' + createHash('sha256').update(bytes).digest('hex') + '.jpg';
 
 export function preparePhotos(values = []) {

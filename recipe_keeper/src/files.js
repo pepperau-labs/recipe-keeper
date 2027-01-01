@@ -75,7 +75,7 @@ function markdown(input) {
   return text;
 }
 
-function parse(text, file) {
+export function parseRecipe(text, file) {
   const match = text
     .replaceAll('\r\n', '\n')
     .trim()
@@ -133,7 +133,7 @@ export function openFolder(directory) {
     try {
       const stat = fstatSync(fd);
       if (!stat.isFile() || stat.size > limit) throw new InputError('Unsupported recipe file.');
-      return parse(readFileSync(fd, 'utf8'), file);
+      return parseRecipe(readFileSync(fd, 'utf8'), file);
     } finally {
       closeSync(fd);
     }
@@ -174,7 +174,7 @@ export function openFolder(directory) {
       if (!input.file && (typeof input.id !== 'string' || !/^[0-9a-f]{32}$/.test(input.id)))
         throw new InputError('Invalid draft ID.');
       const file = input.file || slug + ' - ' + input.id.slice(0, 8) + '.md';
-      const result = parse(text, file);
+      const result = parseRecipe(text, file);
       if (input.file && typeof input.file !== 'string')
         throw new InputError('Invalid recipe filename.');
       const target = join(directory, file);

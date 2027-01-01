@@ -1,6 +1,8 @@
 import { parseIngredient, scaleIngredient } from './amounts.js';
 const $ = (id) => document.getElementById(id);
-let library = [],
+let dailyFile,
+  lastSync,
+  library = [],
   model,
   draft,
   current;
@@ -63,16 +65,55 @@ function render() {
           ' steps',
       ),
     );
+    if (recipe.file === dailyFile) card.append(element('span', 'Recipe of the day'));
     card.onclick = () => detail(recipe);
     $('cards').append(card);
   }
   if (library.length && !$('cards').childElementCount)
     $('cards').textContent = 'No matching recipes.';
 }
+function showSync(state) {
+  $('gitStatus').hidden = state.status === 'disabled';
+  $('gitStatus').classList.toggle('warning', ['error', 'conflict'].includes(state.status));
+  $('syncNow').disabled = state.status === 'syncing';
+  const labels = {
+    error: state.message,
+    conflict: 'Both copies changed. Resolve before retrying: ' + (state.conflicts || []).join(', '),
+    pending: 'Local changes waiting to sync',
+    syncing: 'Syncing with Forgejo…',
+    synced: 'Synced with Forgejo · ' + new Date(state.lastSuccess).toLocaleString(),
+  };
+  $('syncInfo').textContent = labels[state.status] || '';
+  lastSync = state.lastSuccess;
+}
+async function pollSync() {
+  if ($('gitStatus').hidden || document.hidden) return;
+  try {
+    const state = await api('sync');
+    if (state.lastSuccess !== lastSync && !$('library').hidden) await refresh();
+    else showSync(state);
+  } catch {
+    $('syncInfo').textContent = 'Waiting for Recipe Keeper…';
+  }
+}
+$('syncNow').onclick = async () => {
+  $('syncNow').disabled = true;
+  $('syncInfo').textContent = 'Syncing with Forgejo…';
+  try {
+    showSync(await api('sync', {}));
+    if (!$('library').hidden) await refresh();
+  } catch (err) {
+    $('syncNow').disabled = false;
+    message(err);
+  }
+};
+setInterval(pollSync, 5000);
 async function refresh() {
   try {
     const result = await api('library');
     library = result.recipes;
+    dailyFile = result.daily?.file;
+    showSync(result.sync);
     model = result.model;
     $('status').textContent = model ? 'Local AI ready' : 'Local library';
     $('skipped').hidden = !result.skipped.length;
@@ -438,6 +479,7 @@ $('draft').onsubmit = async (event) => {
     });
     clearDraft();
     detail(recipe);
+    pollSync();
   } catch (err) {
     message(err);
   } finally {

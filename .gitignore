@@ -14,3 +14,4 @@ recipe_keeper/recipes/
 coverage/
 test-results/
 /dist/
+recipe_keeper/.recipe-keeper/
