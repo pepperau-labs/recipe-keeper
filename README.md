@@ -44,6 +44,7 @@ Open [Recipe Keeper](http://127.0.0.1:8099/). Development listens on loopback an
 - Scale ingredients by target servings in cooking view, with presets and one-serving steps, or set the original serving count when a recipe has none. Grams scale to decimals, ranges scale both ends, and the editor previews any target serving count. Original files stay unchanged.
 - Switch between light and dark mode from the header. The app follows your system theme by default and remembers your choice.
 - Review, correct, save, search, read, edit and delete recipes. A second save of the same unchanged new draft is safe to retry. A changed file will block an outdated edit or delete.
+- Plan meals on the **Food calendar** tab (Week menu or Month calendar), pick several recipes per day or quick-add to weekdays, and sync the week to a Home Assistant Local Calendar entity and 7 MQTT weekday sensors.
 - Reopen the library or refresh to load changes made outside the app. Unsupported files are listed and left alone.
 
 The spec also covers features still to build. These include a model selector across multiple configured models, Home Assistant AI Tasks and selective field-by-field merging of AI suggestions. Local Ollama and OpenAI-compatible extraction are implemented. OpenAI-compatible cloud calls are opt-in and use a one-time per-import consent preview; results return as a suggestion you choose to apply or dismiss. Live Home Assistant and model testing remain pilot work.

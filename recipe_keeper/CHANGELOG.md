@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- Add a **Food calendar** tab with **Week menu** and **Month calendar** views. Pick several recipes per day from a searchable multi-select picker, quick-add a recipe to any weekday, remove single dishes, navigate weeks or months and copy a week to the next week.
+- Save menus in app data (`/data/mealplan.json`), outside the Git-synced cookbook folder, so meal plans are never published to the recipe repository.
+- Show the weekly menu in Home Assistant on a native **Local Calendar** entity (`calendar_entity`, default `calendar.recipe_keeper_food`) synced through Home Assistant's API over Supervisor. Only events created by Recipe Keeper are managed; manual events on the same calendar are left untouched.
+- Publish 7 MQTT sensors (`sensor.recipe_keeper_menu_mon` … `sensor.recipe_keeper_menu_sun`) with weekday label and recipe-list attributes when `mqtt_enabled` is on.
+
 ## 0.5.0
 
 - Add an opt-in OpenAI-compatible provider (`openai_base_url`, `openai_api_key`, `openai_model`) for text, photo and PDF ingredient extraction.

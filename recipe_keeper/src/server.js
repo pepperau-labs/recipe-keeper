@@ -3,12 +3,15 @@ import { syncConfig, syncController } from './sync.js';
 import { readPhoto } from './photos.js';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { openFolder, Conflict } from './files.js';
 import { pathToFileURL } from 'node:url';
 import { InputError, extractLocal, localModel, readPage, readWebPhoto } from './imports.js';
 import { ExtractionError, buildOpenAIPayload, openaiProvider, requestOpenAI, validateSource } from './extract.js';
 import { createConsentStore } from './consent.js';
+import { createMealplan } from './mealplan.js';
+import { createCalendarSync } from './calendar.js';
 
 const assets = new Map();
 for (const file of [
@@ -59,12 +62,48 @@ export function cookbook({
   mqtt = false,
   interval,
   timeZone = 'Australia/Sydney',
+  mealplanDir = null,
+  calendar = null,
 }) {
   const folder = openFolder(directory);
   const consent = createConsentStore();
   const sourceHash = (source) => createHash('sha256').update(JSON.stringify(source)).digest('hex');
   new Intl.DateTimeFormat('en', { timeZone });
   let sensors;
+  const plan = createMealplan({
+    file: join(mealplanDir || (ingress ? '/data' : '.recipe-keeper'), 'mealplan.json'),
+    timeZone,
+  });
+  const calSync = calendar
+    ? typeof calendar.sync === 'function'
+      ? calendar
+      : createCalendarSync({
+          entityId: calendar.entityId || 'calendar.recipe_keeper_food',
+          token: calendar.token,
+          timeZone,
+        })
+    : null;
+  const calEntityId = calSync?.entityId || calendar?.entityId || 'calendar.recipe_keeper_food';
+  let mealCalStatus = { status: calSync ? 'idle' : 'local', lastSuccess: null, message: '' };
+  async function syncPlan() {
+    sensors?.update(true);
+    if (!calSync) {
+      mealCalStatus = { status: 'local', lastSuccess: null, message: '' };
+      return;
+    }
+    try {
+      await calSync.sync(plan.rawEntries());
+      mealCalStatus = { status: 'synced', lastSuccess: new Date().toISOString(), message: '' };
+    } catch (err) {
+      mealCalStatus = { status: 'error', lastSuccess: mealCalStatus.lastSuccess, message: err?.message || 'Calendar sync failed.' };
+    }
+  }
+  function mealplanPayload(recipes = folder.list().recipes) {
+    return {
+      ...plan.snapshot(recipes),
+      calendar: { configured: !!calSync, entityId: calEntityId, ...mealCalStatus },
+    };
+  }
   const sync = syncController(git, interval, () => sensors?.update());
   function summary(recipes = folder.list().recipes) {
     const daily = dailyRecipe(recipes, timeZone);
@@ -72,13 +111,14 @@ export function cookbook({
       daily: daily ? { title: daily.title, file: daily.file } : null,
       count: recipes.length,
       sync: sync.status(),
+      mealplan: { entries: plan.rawEntries() },
     };
   }
   function modified() {
     sync.schedule();
     sensors?.update();
   }
-  if (mqtt) sensors = publishSensors(summary);
+  if (mqtt) sensors = publishSensors(summary, undefined, undefined, { timeZone });
   const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -124,6 +164,7 @@ export function cookbook({
           });
         }
         if (path === '/api/sync') return json(200, sync.status());
+        if (path === '/api/mealplan') return json(200, mealplanPayload());
       }
       if (req.method === 'POST') {
         const input = await bodyOf(req);
@@ -180,6 +221,17 @@ export function cookbook({
           modified();
           return json(200, { removed: true });
         }
+        if (path === '/api/mealplan') {
+          const updates =
+            input?.updates && typeof input.updates === 'object'
+              ? input.updates
+              : input?.date !== undefined
+                ? { [input.date]: input.filenames }
+                : null;
+          plan.applyUpdates(updates, folder.list().recipes);
+          await syncPlan();
+          return json(200, mealplanPayload());
+        }
       }
       json(404, { error: 'Unknown route.' });
     } catch (error) {
@@ -194,7 +246,10 @@ export function cookbook({
       });
     }
   });
-  server.once('listening', () => sync.run());
+  server.once('listening', () => {
+    sync.run();
+    syncPlan().catch(() => {});
+  });
   server.once('close', () => {
     sync.stop();
     sensors?.stop();
@@ -218,6 +273,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         git_username: process.env.FORGEJO_USERNAME,
         git_token: process.env.FORGEJO_TOKEN,
         time_zone: process.env.TZ,
+        calendar_entity: process.env.CALENDAR_ENTITY || 'calendar.recipe_keeper_food',
       };
   let git;
   try {
@@ -242,6 +298,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     timeZone: settings.time_zone || 'Australia/Sydney',
     mqtt: ingress && settings.mqtt_enabled,
     interval: (settings.sync_minutes || 5) * 60000,
+    mealplanDir: ingress ? '/data' : process.env.RK_DATA_DIR || '.recipe-keeper',
+    calendar:
+      process.env.SUPERVISOR_TOKEN && settings.calendar_entity !== ''
+        ? { entityId: settings.calendar_entity || 'calendar.recipe_keeper_food', token: process.env.SUPERVISOR_TOKEN }
+        : null,
   });
   process.once('SIGTERM', () => server.close());
   server.listen(8099, ingress ? '0.0.0.0' : '127.0.0.1', () =>

@@ -29,6 +29,10 @@
       </div>
     </header>
     <main class="wrap">
+      <nav class="main-tabs" aria-label="Sections">
+        <button id="tabCookbook" type="button" class="active" aria-pressed="true">Cookbook</button>
+        <button id="tabMenu" type="button" aria-pressed="false">Food calendar</button>
+      </nav>
       <p id="error" role="alert" hidden></p>
       <div id="gitStatus" hidden>
         <span id="syncInfo" role="status"></span>
@@ -97,6 +101,42 @@
           <h2>Save your first recipe</h2>
           <p>Start with a link, a PDF, a photo or a family favourite you know by heart.</p>
         </div>
+      </section>
+      <section id="menu" hidden>
+        <div class="heading menu-heading">
+          <h1>Food calendar</h1>
+          <div class="menu-mode" role="group" aria-label="Calendar view">
+            <button id="modeWeek" type="button" class="active">Week menu</button>
+            <button id="modeMonth" type="button">Month calendar</button>
+          </div>
+        </div>
+        <div class="menu-bar">
+          <div class="menu-period-row">
+            <div class="menu-nav">
+              <button id="menuPrev" type="button" aria-label="Previous period">‹</button>
+              <button id="menuToday" type="button">Today</button>
+              <button id="menuNext" type="button" aria-label="Next period">›</button>
+            </div>
+            <h2 id="menuPeriodLabel"></h2>
+            <button id="copyWeekNext" type="button">Copy week to next week</button>
+          </div>
+          <p id="menuStatus" class="menu-status" role="status"></p>
+          <div id="quickAssignBar" class="quick-assign">
+            <label for="quickRecipe">Quick add</label>
+            <select id="quickRecipe" aria-label="Recipe to quick add"></select>
+            <div class="quick-days" aria-label="Add chosen recipe to day">
+              <button type="button" class="quick-day">Mon</button>
+              <button type="button" class="quick-day">Tue</button>
+              <button type="button" class="quick-day">Wed</button>
+              <button type="button" class="quick-day">Thu</button>
+              <button type="button" class="quick-day">Fri</button>
+              <button type="button" class="quick-day">Sat</button>
+              <button type="button" class="quick-day">Sun</button>
+            </div>
+          </div>
+        </div>
+        <div id="weekGrid" class="week-grid"></div>
+        <div id="monthGrid" class="month-grid" hidden></div>
       </section>
       <section id="review" hidden>
         <div class="heading">
@@ -268,6 +308,17 @@
       <div class="photo-actions">
         <button type="button" class="primary" id="consentSend">Send once</button>
         <button type="button" id="consentCancel">Keep draft local</button>
+      </div>
+    </dialog>
+    <dialog id="pickerDialog" aria-labelledby="pickerTitle">
+      <h2 id="pickerTitle">Pick recipes</h2>
+      <p class="picker-hint">Tick to add recipes, untick to remove them from this day.</p>
+      <input type="search" id="pickerSearch" placeholder="Search title or ingredient" aria-label="Search recipes to pick" />
+      <p id="pickerCount" class="picker-count" role="status">0 selected</p>
+      <div id="pickerList" class="picker-list"></div>
+      <div class="photo-actions">
+        <button type="button" class="primary" id="pickerSave">Save menu</button>
+        <button type="button" id="pickerCancel">Cancel</button>
       </div>
     </dialog>
   </body>

@@ -62,7 +62,12 @@ function message(error) {
 
 function show(id) {
   message(null);
-  for (const view of ['library', 'review', 'detail']) $(view).hidden = id !== view;
+  for (const view of ['library', 'review', 'detail', 'menu']) $(view).hidden = id !== view;
+  const onMenu = id === 'menu';
+  $('tabCookbook').classList.toggle('active', !onMenu);
+  $('tabCookbook').setAttribute('aria-pressed', String(!onMenu));
+  $('tabMenu').classList.toggle('active', onMenu);
+  $('tabMenu').setAttribute('aria-pressed', String(onMenu));
   window.scrollTo(0, 0);
 }
 function element(tag, text) {
@@ -789,4 +794,348 @@ for (const kind of ['photo', 'pdf']) {
     input.click();
   };
 }
+
+// ---- Food calendar & weekly menu ----
+let mealplan = null;
+let menuMode = 'week';
+let menuWeekStart = null;
+let menuMonthStart = null;
+let menuNotice = '';
+let pickerDate = null;
+let pickerSelected = new Set();
+let menuQueue = Promise.resolve();
+
+const isoShift = (iso, n) => {
+  const d = new Date(iso + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+const isoMonday = (iso) => {
+  const dow = new Date(iso + 'T00:00:00Z').getUTCDay();
+  return isoShift(iso, -((dow + 6) % 7));
+};
+const dtAtMidday = (iso) => new Date(iso + 'T12:00:00Z');
+const fmtShort = (iso) => dtAtMidday(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const fmtLong = (iso) =>
+  dtAtMidday(iso).toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+const fmtMonth = (iso) =>
+  dtAtMidday(iso).toLocaleDateString('en-AU', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const shiftMonthFirst = (iso, n) => {
+  const d = new Date(iso + 'T00:00:00Z');
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+function openMenu() {
+  show('menu');
+  if (!mealplan) loadMealplan();
+  else renderMenu();
+}
+$('tabMenu').onclick = openMenu;
+$('tabCookbook').onclick = home;
+
+function baseMenuStatus() {
+  const cal = mealplan?.calendar;
+  if (!cal?.configured) return 'Saved locally (not linked to a Home Assistant calendar)';
+  if (cal.status === 'synced') return 'Saved · Home Assistant food calendar up to date';
+  if (cal.status === 'error') return 'Saved locally · Home Assistant calendar sync issue: ' + cal.message;
+  return 'Saved locally';
+}
+
+async function loadMealplan() {
+  try {
+    mealplan = await api('mealplan');
+    if (!menuWeekStart) menuWeekStart = isoMonday(mealplan.today);
+    if (!menuMonthStart) menuMonthStart = mealplan.today.slice(0, 8) + '01';
+    renderMenu();
+  } catch (err) {
+    message(err);
+  }
+}
+
+async function saveUpdatesNow(updates) {
+  const result = await api('mealplan', { updates });
+  mealplan = result;
+  renderMenu();
+}
+
+function queueUpdates(updates) {
+  menuNotice = '';
+  menuQueue = menuQueue
+    .then(() => saveUpdatesNow(updates))
+    .catch((err) => message(err));
+  return menuQueue;
+}
+
+function filesOn(iso) {
+  return (mealplan?.entries?.[iso] || []).map((x) => x.file);
+}
+
+function openPicker(iso) {
+  if (!mealplan) return;
+  pickerDate = iso;
+  pickerSelected = new Set(filesOn(iso));
+  $('pickerTitle').textContent = 'Pick recipes for ' + fmtLong(iso);
+  $('pickerSearch').value = '';
+  renderPickerList();
+  if (!$('pickerDialog').open) $('pickerDialog').showModal();
+}
+
+function renderPickerList() {
+  const list = $('pickerList');
+  list.replaceChildren();
+  const term = $('pickerSearch').value.trim().toLowerCase();
+  for (const r of library) {
+    if (![r.title, ...(r.ingredients || [])].join(' ').toLowerCase().includes(term)) continue;
+    const label = document.createElement('label');
+    label.className = 'picker-item';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.value = r.file;
+    cb.checked = pickerSelected.has(r.file);
+    cb.onchange = () => {
+      if (cb.checked) pickerSelected.add(r.file);
+      else pickerSelected.delete(r.file);
+      $('pickerCount').textContent = pickerSelected.size + ' selected';
+    };
+    if (r.photos?.length) {
+      const img = new Image();
+      img.src = imageSource(r.photos[0]);
+      img.alt = '';
+      label.append(img);
+    }
+    const text = document.createElement('span');
+    text.className = 'picker-text';
+    text.textContent = r.title;
+    const small = document.createElement('small');
+    small.textContent = (r.servings ? 'Serves ' + r.servings + ' · ' : '') + (r.ingredients?.length || 0) + ' ingredients';
+    text.append(small);
+    label.append(cb, text);
+    list.append(label);
+  }
+  if (!list.childElementCount) list.textContent = 'No matching recipes.';
+  $('pickerCount').textContent = pickerSelected.size + ' selected';
+}
+$('pickerSearch').oninput = renderPickerList;
+$('pickerCancel').onclick = () => $('pickerDialog').close();
+$('pickerSave').onclick = async () => {
+  if (!pickerDate) return;
+  const ordered = [];
+  for (const f of filesOn(pickerDate)) if (pickerSelected.has(f) && !ordered.includes(f)) ordered.push(f);
+  for (const r of library) if (pickerSelected.has(r.file) && !ordered.includes(r.file)) ordered.push(r.file);
+  const targetDate = pickerDate;
+  menuNotice = '';
+  await queueUpdates({ [targetDate]: ordered });
+  $('pickerDialog').close();
+};
+
+function buildDayCard(iso) {
+  const card = document.createElement('article');
+  card.className = 'menu-day' + (iso === mealplan.today ? ' is-today' : '');
+  card.dataset.date = iso;
+  const head = document.createElement('div');
+  head.className = 'menu-day-head';
+  const weekday = dtAtMidday(iso).toLocaleDateString('en-AU', { weekday: 'long', timeZone: 'UTC' });
+  head.append(element('strong', weekday), element('span', fmtShort(iso)));
+  if (iso === mealplan.today) head.append(element('em', 'Today'));
+
+  const items = document.createElement('div');
+  items.className = 'menu-items';
+  const list = mealplan.entries[iso] || [];
+  if (!list.length) items.append(element('p', 'Nothing planned yet', 'menu-empty'));
+  for (const item of list) {
+    const row = document.createElement('div');
+    row.className = 'menu-item' + (item.missing ? ' is-missing' : '');
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'menu-open';
+    if (item.photos?.length) {
+      const img = new Image();
+      img.src = imageSource(item.photos[0]);
+      img.alt = '';
+      open.append(img);
+    }
+    open.append(element('span', item.title));
+    if (item.missing) open.append(element('small', 'not in library'));
+    open.onclick = () => {
+      const live = library.find((r) => r.file === item.file);
+      if (live) detail(live);
+      else message(new Error('This recipe is no longer in the library.'));
+    };
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'menu-remove';
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', 'Remove ' + item.title + ' from ' + iso);
+    remove.onclick = () => queueUpdates({ [iso]: filesOn(iso).filter((f) => f !== item.file) });
+    row.append(open, remove);
+    items.append(row);
+  }
+
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'menu-add';
+  add.dataset.addDay = iso;
+  add.textContent = '+ Add recipe';
+  add.onclick = () => openPicker(iso);
+  card.append(head, items, add);
+  return card;
+}
+
+function buildMonthGrid() {
+  const wrap = $('monthGrid');
+  wrap.replaceChildren();
+  const head = document.createElement('div');
+  head.className = 'menu-cal-head';
+  for (const d of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']) head.append(element('span', d));
+  const grid = document.createElement('div');
+  grid.className = 'menu-cal-grid';
+  const start = isoMonday(menuMonthStart);
+  const monthPrefix = menuMonthStart.slice(0, 7);
+  for (let i = 0; i < 42; i++) {
+    const iso = isoShift(start, i);
+    const cell = document.createElement('div');
+    cell.className =
+      'cal-cell' +
+      (iso.slice(0, 7) !== monthPrefix ? ' other-month' : '') +
+      (iso === mealplan.today ? ' is-today' : '');
+    cell.dataset.date = iso;
+    const top = document.createElement('div');
+    top.className = 'cal-top';
+    const num = document.createElement('button');
+    num.type = 'button';
+    num.className = 'cal-day-num';
+    num.textContent = String(Number(iso.slice(8, 10)));
+    num.setAttribute('aria-label', 'Add recipes on ' + iso);
+    num.onclick = () => openPicker(iso);
+    const plus = document.createElement('button');
+    plus.type = 'button';
+    plus.className = 'cal-add';
+    plus.textContent = '+';
+    plus.setAttribute('aria-label', 'Pick recipes on ' + iso);
+    plus.onclick = () => openPicker(iso);
+    top.append(num, plus);
+    cell.append(top);
+    const chips = document.createElement('div');
+    chips.className = 'cal-chips';
+    const items = mealplan.entries[iso] || [];
+    for (const item of items.slice(0, 4)) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'menu-chip';
+      chip.textContent = item.title;
+      chip.title = item.title;
+      chip.onclick = () => {
+        const live = library.find((r) => r.file === item.file);
+        if (live) detail(live);
+      };
+      chips.append(chip);
+    }
+    if (items.length > 4) chips.append(element('small', '+' + (items.length - 4) + ' more'));
+    cell.append(chips);
+    grid.append(cell);
+  }
+  wrap.append(head, grid);
+}
+
+function renderMenu() {
+  if (!mealplan) return;
+  if (!menuWeekStart) menuWeekStart = isoMonday(mealplan.today);
+  if (!menuMonthStart) menuMonthStart = mealplan.today.slice(0, 8) + '01';
+  $('modeWeek').classList.toggle('active', menuMode === 'week');
+  $('modeMonth').classList.toggle('active', menuMode === 'month');
+  $('weekGrid').hidden = menuMode !== 'week';
+  $('monthGrid').hidden = menuMode !== 'month';
+  $('quickAssignBar').hidden = menuMode !== 'week';
+  $('copyWeekNext').hidden = menuMode !== 'week';
+
+  if (menuMode === 'week') {
+    const endIso = isoShift(menuWeekStart, 6);
+    const range =
+      menuWeekStart.slice(0, 4) === endIso.slice(0, 4)
+        ? fmtShort(menuWeekStart) + ' – ' + fmtShort(endIso) + ' ' + endIso.slice(0, 4)
+        : fmtShort(menuWeekStart) + ' ' + menuWeekStart.slice(0, 4) + ' – ' + fmtShort(endIso) + ' ' + endIso.slice(0, 4);
+    $('menuPeriodLabel').textContent = 'Week of ' + range;
+    const grid = $('weekGrid');
+    grid.replaceChildren();
+    for (let i = 0; i < 7; i++) grid.append(buildDayCard(isoShift(menuWeekStart, i)));
+  } else {
+    $('menuPeriodLabel').textContent = fmtMonth(menuMonthStart);
+    buildMonthGrid();
+  }
+
+  const select = $('quickRecipe');
+  const prev = select.value;
+  select.replaceChildren();
+  for (const r of library) {
+    const opt = element('option', r.title);
+    opt.value = r.file;
+    select.append(opt);
+  }
+  if (library.some((r) => r.file === prev)) select.value = prev;
+
+  const dayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  document.querySelectorAll('.quick-day').forEach((btn, i) => {
+    const iso = isoShift(menuWeekStart, i);
+    btn.title = 'Add selected recipe to ' + dayLabels[i] + ' ' + fmtShort(iso);
+  });
+  $('menuStatus').textContent = (menuNotice ? menuNotice + ' · ' : '') + baseMenuStatus();
+}
+
+$('modeWeek').onclick = () => {
+  menuMode = 'week';
+  renderMenu();
+};
+$('modeMonth').onclick = () => {
+  menuMode = 'month';
+  renderMenu();
+};
+$('menuPrev').onclick = () => {
+  if (menuMode === 'week') menuWeekStart = isoShift(menuWeekStart, -7);
+  else menuMonthStart = shiftMonthFirst(menuMonthStart, -1);
+  renderMenu();
+};
+$('menuNext').onclick = () => {
+  if (menuMode === 'week') menuWeekStart = isoShift(menuWeekStart, 7);
+  else menuMonthStart = shiftMonthFirst(menuMonthStart, 1);
+  renderMenu();
+};
+$('menuToday').onclick = () => {
+  if (!mealplan) return;
+  menuWeekStart = isoMonday(mealplan.today);
+  menuMonthStart = mealplan.today.slice(0, 8) + '01';
+  renderMenu();
+};
+document.querySelectorAll('.quick-day').forEach((btn, i) => {
+  btn.onclick = () => {
+    const f = $('quickRecipe').value;
+    if (!f || !mealplan) return;
+    const iso = isoShift(menuWeekStart, i);
+    const cur = filesOn(iso);
+    if (!cur.includes(f)) cur.push(f);
+    queueUpdates({ [iso]: cur });
+  };
+});
+$('copyWeekNext').onclick = () => {
+  if (!mealplan) return;
+  const updates = {};
+  for (let i = 0; i < 7; i++) {
+    const src = isoShift(menuWeekStart, i);
+    const dest = isoShift(menuWeekStart, i + 7);
+    const cur = (mealplan.entries[dest] || []).map((x) => x.file);
+    const merged = [...cur];
+    for (const f of filesOn(src)) if (!merged.includes(f)) merged.push(f);
+    updates[dest] = merged;
+  }
+  menuNotice = 'Copied week to next week';
+  menuQueue = menuQueue
+    .then(() => saveUpdatesNow(updates))
+    .then(() => {
+      menuNotice = 'Copied week to next week';
+      renderMenu();
+    })
+    .catch((err) => message(err));
+};
+
 home();
