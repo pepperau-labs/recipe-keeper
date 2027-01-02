@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.1
+
+**Upgrading with Home Assistant Calendar enabled?** Check that `calendar_entity` still names your Local Calendar after updating. New installations leave it blank until you opt in.
+
+- Save menus locally while Home Assistant is offline. Calendar updates run in the background and retry every five minutes and on restart.
+- Preserve existing calendar events if the planner file is missing or damaged. Pause Git deletions if the previous cookbook disappears.
+- Review competing menu edits before saving, keep selections after failed saves, and confirm before leaving a recipe draft.
+- Bind each cloud extraction approval to the Home Assistant user, draft, model, destination and previewed content.
+- Keep the cookbook available when optional model settings or the time zone are invalid. The app shows a warning and uses UTC for an invalid time zone.
+
 ## 0.7.0
 
 - Show the recipe title and actions over a compact cover photo, with a button to open the full gallery.
