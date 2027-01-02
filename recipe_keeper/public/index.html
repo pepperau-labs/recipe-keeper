@@ -248,48 +248,41 @@
         </div>
       </section>
       <section id="detail" hidden>
-        <div class="detail-actions">
-          <button id="back">← Cookbook</button>
-          <button id="edit">Edit</button>
-          <button id="remove">Delete</button>
-        </div>
         <div id="hero">
-          <div>
-            <h1 id="name"></h1>
-            <div id="scaler">
-              <div class="quantity">
-                <label for="target" id="targetLabel">Servings</label>
-                <div class="stepper">
-                  <button id="less" type="button" aria-label="Decrease amount">−</button>
-                  <input id="target" type="number" min="0.25" max="4000" step="0.25" required />
-                  <button id="more" type="button" aria-label="Increase amount">+</button>
-                </div>
-                <label class="base-yield"
-                  >Original<input
-                    id="baseServings"
-                    type="number"
-                    min="1"
-                    max="1000"
-                    step="1"
-                    required />servings</label>
-              </div>
-              <div class="presets" aria-label="Recipe multiplier">
-                <button data-factor="0.5">½×</button><button data-factor="1">1×</button
-                ><button data-factor="1.5">1½×</button><button data-factor="2">2×</button>
-              </div>
-            </div>
-            <p id="scaleNotice" role="status"></p>
-            <a id="original" target="_blank" rel="noreferrer">Original recipe ↗</a>
+          <img id="heroPhoto" alt="" hidden />
+          <div class="detail-actions">
+            <button id="back" aria-label="Back to cookbook">←<span class="back-label"> Cookbook</span></button>
+            <button id="addToPlanner" class="primary" type="button">Add to planner</button>
+            <button id="edit">Edit</button>
+            <button id="remove">Delete</button>
           </div>
-          <div id="gallery" hidden>
-            <img id="heroPhoto" alt="" />
-            <div id="thumbnails"></div>
+          <div class="hero-heading">
+            <h1 id="name"></h1>
+            <button type="button" id="expandPhoto" aria-label="Expand recipe photo" aria-haspopup="dialog" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7M21 3l-6 6M10 21H3v-7M3 21l6-6" /></svg>
+            </button>
           </div>
         </div>
+        <div id="scaler">
+          <div class="quantity">
+            <label for="target" id="targetLabel">Servings</label>
+            <div class="stepper">
+              <button id="less" type="button" aria-label="Decrease amount">−</button>
+              <input id="target" type="number" min="0.25" max="4000" step="0.25" required />
+              <button id="more" type="button" aria-label="Increase amount">+</button>
+            </div>
+          </div>
+          <p id="scaleNotice" role="status"></p>
+          <a id="original" target="_blank" rel="noreferrer">Original recipe ↗</a>
+        </div>
+        <p id="planNotice" role="status"></p>
         <div class="columns">
           <div>
-            <h2>Ingredients</h2>
-            <ul id="items"></ul>
+            <div class="checklist-heading">
+              <h2>Ingredients</h2>
+              <button type="button" id="resetChecklist" hidden>Reset checklist</button>
+            </div>
+            <ul id="items" role="list"></ul>
           </div>
           <div>
             <h2>Instructions</h2>
@@ -314,6 +307,27 @@
         <button type="button" class="primary" id="consentSend">Send once</button>
         <button type="button" id="consentCancel">Keep draft local</button>
       </div>
+    </dialog>
+    <dialog id="photoDialog" aria-labelledby="photoTitle">
+      <form method="dialog" class="photo-dialog-heading">
+        <h2 id="photoTitle">Recipe photos</h2>
+        <button autofocus aria-label="Close photo">Close</button>
+      </form>
+      <img id="expandedPhoto" alt="" />
+      <div id="thumbnails" aria-label="Choose a photo" role="group" hidden></div>
+    </dialog>
+    <dialog id="planDialog" aria-labelledby="planTitle">
+      <form id="planForm">
+        <h2 id="planTitle">Add to planner</h2>
+        <p id="planRecipe" class="picker-hint"></p>
+        <label for="planDate">Date</label>
+        <input id="planDate" type="date" required autofocus />
+        <p id="planError" role="alert"></p>
+        <div class="photo-actions">
+          <button class="primary" type="submit" id="planSave">Add recipe</button>
+          <button type="button" id="planCancel">Cancel</button>
+        </div>
+      </form>
     </dialog>
     <dialog id="pickerDialog" aria-labelledby="pickerTitle">
       <h2 id="pickerTitle">Pick recipes</h2>

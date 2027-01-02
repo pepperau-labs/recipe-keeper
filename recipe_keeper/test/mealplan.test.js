@@ -87,6 +87,33 @@ test('rejects invalid updates with InputError and leaves previous state intact',
   assert.deepEqual(plan.rawEntries()['2027-01-04'].map((x) => x.file), ['a.md']);
 });
 
+test('adding a recipe preserves existing and missing entries and skips duplicates', (t) => {
+  const { make } = setup(t);
+  const plan = make();
+  const date = '2027-01-05';
+  plan.applyUpdates({ [date]: ['a.md'] }, recipes);
+  const available = recipes.slice(1);
+  assert.equal(plan.addRecipe(date, 'b.md', available), true);
+  assert.equal(plan.addRecipe(date, 'b.md', available), false);
+  assert.deepEqual(make().snapshot(available).entries[date].map(({ file, missing }) => [file, missing]), [
+    ['a.md', true], ['b.md', false],
+  ]);
+});
+
+test('adding a recipe rejects invalid dates, missing recipes and full days', (t) => {
+  const { make } = setup(t);
+  const plan = make();
+  const date = '2027-01-05';
+  const all = Array.from({ length: 13 }, (_, i) => ({ file: `dish-${i}.md`, title: `Dish ${i}` }));
+  plan.applyUpdates({ [date]: all.slice(0, 12).map((r) => r.file) }, all);
+  const before = plan.rawEntries();
+  assert.throws(() => plan.addRecipe(date, all[12].file, all), /up to 12/);
+  assert.throws(() => plan.addRecipe('2027-02-30', all[0].file, all), /valid planner date/);
+  assert.throws(() => plan.addRecipe('2026-01-05', all[0].file, all), /valid planner date/);
+  assert.throws(() => plan.addRecipe(date, 'missing.md', all), /not in the cookbook/);
+  assert.deepEqual(plan.rawEntries(), before);
+});
+
 test('prunes very old past dates while keeping future plans and recovers from corrupt file', (t) => {
   const { file, make } = setup(t, '2027-01-10T00:00:00Z');
   const plan = make();
