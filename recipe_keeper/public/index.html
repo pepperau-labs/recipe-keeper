@@ -30,7 +30,7 @@
     </header>
     <main class="wrap">
       <nav class="main-tabs" aria-label="Sections">
-        <button id="tabCookbook" type="button" class="active" aria-pressed="true">Cookbook</button>
+        <button id="tabCookbook" type="button" aria-pressed="true">Cookbook</button>
         <button id="tabMenu" type="button" aria-pressed="false">Food calendar</button>
       </nav>
       <p id="error" role="alert" hidden></p>
@@ -39,27 +39,29 @@
         <button id="syncNow">Sync now</button>
       </div>
       <section id="library">
-        <p class="eyebrow">Add a recipe</p>
-        <div class="sources">
-          <button id="link">
-            <svg viewBox="0 0 24 24">
-              <path d="m10 14 4-4M7 12l-2 2a4 4 0 0 0 6 6l3-3m-4-10 3-3a4 4 0 1 1 6 6l-2 2" /></svg
-            >Web link
-          </button>
-          <button id="pdf">
-            <svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg
-            >Upload PDF
-          </button>
-          <button id="photo">
-            <svg viewBox="0 0 24 24">
-              <path d="M3 7h4l2-3h6l2 3h4v13H3z" />
-              <circle cx="12" cy="13" r="4" /></svg
-            >Photo
-          </button>
-          <button id="manual">
-            <svg viewBox="0 0 24 24"><path d="m4 16 13-13 4 4L8 20l-5 1zM14 6l4 4" /></svg>Write by
-            hand
-          </button>
+        <div class="capture-bar">
+          <h2 id="captureLabel" class="section-label">Add a recipe</h2>
+          <div class="sources" role="group" aria-labelledby="captureLabel">
+            <button id="link">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m10 14 4-4M7 12l-2 2a4 4 0 0 0 6 6l3-3m-4-10 3-3a4 4 0 1 1 6 6l-2 2" /></svg>
+              >Web link
+            </button>
+            <button id="pdf">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4" /></svg>
+              >Upload PDF
+            </button>
+            <button id="photo">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 7h4l2-3h6l2 3h4v13H3z" />
+                <circle cx="12" cy="13" r="4" /></svg
+              >Photo
+            </button>
+            <button id="manual">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16 13-13 4 4L8 20l-5 1zM14 6l4 4" /></svg>Write by
+              hand
+            </button>
+          </div>
         </div>
         <input type="file" id="file" hidden />
         <form id="web" hidden>
@@ -106,8 +108,8 @@
         <div class="heading menu-heading">
           <h1>Food calendar</h1>
           <div class="menu-mode" role="group" aria-label="Calendar view">
-            <button id="modeWeek" type="button" class="active">Week menu</button>
-            <button id="modeMonth" type="button">Month calendar</button>
+            <button id="modeWeek" type="button" aria-pressed="true">Week menu</button>
+            <button id="modeMonth" type="button" aria-pressed="false">Month calendar</button>
           </div>
         </div>
         <div class="menu-bar">
@@ -246,8 +248,11 @@
         </div>
       </section>
       <section id="detail" hidden>
-        <button id="back">← Cookbook</button> <button id="edit">Edit</button>
-        <button id="remove">Delete</button>
+        <div class="detail-actions">
+          <button id="back">← Cookbook</button>
+          <button id="edit">Edit</button>
+          <button id="remove">Delete</button>
+        </div>
         <div id="hero">
           <div>
             <h1 id="name"></h1>

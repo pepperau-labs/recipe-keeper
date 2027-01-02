@@ -64,15 +64,14 @@ function show(id) {
   message(null);
   for (const view of ['library', 'review', 'detail', 'menu']) $(view).hidden = id !== view;
   const onMenu = id === 'menu';
-  $('tabCookbook').classList.toggle('active', !onMenu);
   $('tabCookbook').setAttribute('aria-pressed', String(!onMenu));
-  $('tabMenu').classList.toggle('active', onMenu);
   $('tabMenu').setAttribute('aria-pressed', String(onMenu));
   window.scrollTo(0, 0);
 }
-function element(tag, text) {
+function element(tag, text, className) {
   const node = document.createElement(tag);
   node.textContent = text;
+  if (className) node.className = className;
   return node;
 }
 
@@ -82,7 +81,9 @@ function render() {
   const term = $('search').value.trim().toLowerCase();
   for (const recipe of library) {
     if (![recipe.title, ...recipe.ingredients].join(' ').toLowerCase().includes(term)) continue;
-    const card = element('button', recipe.title);
+    const card = element('button', '', 'recipe-card');
+    const text = element('span', '', 'card-copy');
+    text.append(element('span', recipe.title, 'card-title'));
     if (recipe.photos?.length) {
       const cover = new Image();
       cover.loading = 'lazy';
@@ -91,7 +92,7 @@ function render() {
       cover.onerror = () => cover.remove();
       card.prepend(cover);
     }
-    card.append(
+    text.append(
       element(
         'small',
         (recipe.servings ? 'Serves ' + recipe.servings + ' · ' : '') +
@@ -101,12 +102,13 @@ function render() {
           ' steps',
       ),
     );
-    if (recipe.file === dailyFile) card.append(element('span', 'Recipe of the day'));
+    if (recipe.file === dailyFile) text.append(element('span', 'Recipe of the day', 'card-featured'));
+    card.append(text);
     card.onclick = () => detail(recipe);
     $('cards').append(card);
   }
   if (library.length && !$('cards').childElementCount)
-    $('cards').textContent = 'No matching recipes.';
+    $('cards').append(element('p', 'No matching recipes.', 'no-results'));
 }
 function showSync(state) {
   $('gitStatus').hidden = state.status === 'disabled';
@@ -1043,8 +1045,8 @@ function renderMenu() {
   if (!mealplan) return;
   if (!menuWeekStart) menuWeekStart = isoMonday(mealplan.today);
   if (!menuMonthStart) menuMonthStart = mealplan.today.slice(0, 8) + '01';
-  $('modeWeek').classList.toggle('active', menuMode === 'week');
-  $('modeMonth').classList.toggle('active', menuMode === 'month');
+  $('modeWeek').setAttribute('aria-pressed', String(menuMode === 'week'));
+  $('modeMonth').setAttribute('aria-pressed', String(menuMode === 'month'));
   $('weekGrid').hidden = menuMode !== 'week';
   $('monthGrid').hidden = menuMode !== 'month';
   $('quickAssignBar').hidden = menuMode !== 'week';

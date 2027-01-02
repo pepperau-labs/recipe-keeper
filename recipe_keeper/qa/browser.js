@@ -374,8 +374,45 @@ try {
   await page.click('#themeToggle');
   await page.click('#tabCookbook');
   await page.waitForSelector('#library:not([hidden])');
+
+  // Tablet portrait/landscape retain the ruled multi-column layouts on touch screens.
+  const tablet = await browser.newPage({ hasTouch: true });
+  tablet.on('pageerror', (error) => errors.push(error));
+  const gridTracks = (selector) => tablet.locator(selector).evaluate(
+    (grid) => getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+  );
+  const tabletFits = async () => assert.ok(await tablet.evaluate(
+    () => document.documentElement.scrollWidth === innerWidth,
+  ));
+  for (const [width, height, cardColumns] of [[768, 1024, 2], [1024, 768, 3]]) {
+    await tablet.setViewportSize({ width, height });
+    await tablet.emulateMedia({ colorScheme: width === 768 ? 'light' : 'dark' });
+    await tablet.goto(origin + '/');
+    const card = tablet.locator('.recipe-card').first();
+    await card.waitFor();
+    assert.equal(await gridTracks('#cards'), cardColumns);
+    assert.ok(await card.evaluate((button) => {
+      const title = button.querySelector('.card-title').getBoundingClientRect();
+      const metadata = button.querySelector('small').getBoundingClientRect();
+      return getComputedStyle(button).borderRadius === '0px' && title.bottom < metadata.top;
+    }));
+    await tabletFits();
+    await card.click();
+    assert.equal(await gridTracks('#detail .columns'), 2);
+    await tabletFits();
+    await tablet.click('#tabMenu');
+    await tablet.locator('.menu-day').first().waitFor();
+    assert.equal(await gridTracks('.menu-day:first-child'), 3);
+    assert.ok((await tablet.locator('.menu-add').first().boundingBox()).height >= 44);
+    await tabletFits();
+    await tablet.click('#modeMonth');
+    assert.equal(await tablet.getAttribute('#modeMonth', 'aria-pressed'), 'true');
+    assert.equal(await gridTracks('.menu-cal-grid'), 7);
+    await tabletFits();
+  }
+  await tablet.close();
   assert.deepEqual(errors, []);
-  console.log('Photo, text and scanned PDF previews, manual save and responsive layout passed');
+  console.log('Photo, PDF, manual save, calendar, and phone/tablet layout passed');
 } finally {
   await browser.close();
   app.close();
