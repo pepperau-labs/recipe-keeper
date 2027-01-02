@@ -69,7 +69,11 @@ export function cookbook({
 }) {
   const folder = openFolder(directory);
   const consent = createConsentStore();
-  const sourceHash = (source) => createHash('sha256').update(JSON.stringify(source)).digest('hex');
+  // Supervisor supplies the user ID. The browser creates a fresh draft ID for each import.
+  // Neither identifier is included in the provider request.
+  const approvalHash = (req, input, source) => createHash('sha256')
+    .update(JSON.stringify([req.headers['x-remote-user-id'], input.draftId, cloud.endpoint, cloud.model, source]))
+    .digest('hex');
   new Intl.DateTimeFormat('en', { timeZone });
   let sensors;
   const calSync = calendar && (typeof calendar.sync === 'function' ? calendar : createCalendarSync(calendar));
@@ -167,8 +171,11 @@ export function cookbook({
               cloudError ||
                 'Set the OpenAI-compatible base URL, model and API key in app settings before using cloud extraction.',
             );
+          if (ingress && (!req.headers['x-remote-user-id'] || typeof input.draftId !== 'string' ||
+              !/^[0-9a-f]{32}$/.test(input.draftId)))
+            throw new ExtractionError('Reopen Recipe Keeper from Home Assistant and preview this draft again.');
           const source = validateSource(input);
-          const { token, expiresIn } = consent.prepare(sourceHash(source));
+          const { token, expiresIn } = consent.prepare(approvalHash(req, input, source));
           return json(200, {
             token,
             expiresIn,
@@ -192,7 +199,7 @@ export function cookbook({
             text: typeof input?.text === 'string' ? input.text : '',
             images: Array.isArray(input?.images) ? input.images : [],
           };
-          if (!consent.consume(String(input?.token || ''), sourceHash(candidate)))
+          if (!consent.consume(String(input?.token || ''), approvalHash(req, input, candidate)))
             throw new ExtractionError(
               'This Send once approval expired or was already used, or the source changed. Preview again to approve a new send.',
               409,

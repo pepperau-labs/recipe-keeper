@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const origin = 'http://172.30.32.3:8099';
-async function api(path, data) {
+async function api(path, data, user = 'cook', expected = 200) {
   const response = await fetch(origin + '/api/' + path, {
     signal: AbortSignal.timeout(3000),
-    ...(data && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }),
+    ...(data && { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Remote-User-Id': user }, body: JSON.stringify(data) }),
   });
-  assert.equal(response.status, 200, path);
+  assert.equal(response.status, expected, path);
   return response.json();
 }
 
@@ -33,8 +33,8 @@ const plan = await api('mealplan');
 assert.equal(library.sync.status, 'disabled');
 assert.equal(plan.calendar.configured, false);
 assert.equal(library.model, null);
-assert.equal(library.cloud, null);
 if (process.argv[2] === 'fresh') {
+  assert.equal(library.cloud, null);
   assert.deepEqual(library.warnings, []);
   assert.equal(library.count, 0);
   const recipe = await api('recipes', {
@@ -48,4 +48,10 @@ if (process.argv[2] === 'fresh') {
   assert.equal(Object.values(plan.entries)[0][0].file, library.recipes[0].file);
   assert.match(library.warnings.join(' '), /Ollama/);
   assert.match(library.warnings.join(' '), /UTC/);
+  assert.equal(library.cloud.model, 'test');
+  const draft = { text: 'Soup', draftId: 'b'.repeat(32) };
+  await api('extract/cloud/preview', draft, '', 400);
+  const preview = await api('extract/cloud/preview', draft);
+  assert.ok(!JSON.stringify(preview).includes('fixture-only'));
+  await api('extract/cloud/send', { ...draft, token: preview.token }, 'other-cook', 409);
 }

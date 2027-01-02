@@ -639,13 +639,13 @@ $('extractCloud').onclick = async () => {
   button.disabled = true;
   $('advice').textContent = 'Preparing payload preview — nothing is being sent yet…';
   try {
-    const source = { text: draft.text || '', images: draft.images || [] };
+    const source = { draftId: draft.id, text: draft.text || '', images: draft.images || [] };
     const preview = await api('extract/cloud/preview', source);
     if (draft !== pending) {
       await api('extract/cloud/cancel', { token: preview.token });
       return;
     }
-    pendingConsent = { token: preview.token, text: source.text, images: source.images };
+    pendingConsent = { token: preview.token, ...source };
     $('consentSummary').textContent =
       preview.provider + ' · Model ' + preview.model + ' · ' + preview.reason;
     $('consentDestination').textContent =
@@ -685,11 +685,7 @@ $('consentSend').onclick = async () => {
   $('consentCancel').disabled = $('consentSend').disabled = true;
   $('consentSend').textContent = 'Sending…';
   try {
-    const result = await api('extract/cloud/send', {
-      token: pending.token,
-      text: pending.text,
-      images: pending.images,
-    });
+    const result = await api('extract/cloud/send', pending);
     closeConsentDialog();
     proposeResult(result, 'OpenAI-compatible AI (' + cloudInfo.model + ')');
   } catch (err) {
@@ -910,7 +906,7 @@ $('tabCookbook').onclick = () => {
 
 function baseMenuStatus() {
   const cal = mealplan?.calendar;
-  if (!cal?.configured) return 'Saved locally';
+  if (!cal?.configured) return 'Saved locally · Home Assistant calendar off';
   if (cal.status === 'synced') return 'Saved · Home Assistant calendar up to date';
   if (cal.status === 'error') return 'Saved locally · Calendar sync will retry. ' + cal.message;
   return 'Saved locally · Syncing with Home Assistant…';
@@ -923,7 +919,7 @@ function showMenuStatus() {
 
 setInterval(async () => {
   const currentPlan = mealplan;
-  if (document.hidden || $('menu').hidden ||
+  if (document.hidden || $('menu').hidden || $('menu').inert ||
       !['syncing', 'error'].includes(currentPlan?.calendar.status)) return;
   try {
     const status = await api('mealplan/calendar');

@@ -197,9 +197,10 @@ export async function syncOnce({ directory, state, remote, auth }) {
   }
   if (conflicts.length) return { status: 'conflict', conflicts };
   // A missing configuration volume must not wipe out a populated repository.
-  if (before.size && !local.size && push.length) {
+  const deleting = push.some((name) => !local.has(name));
+  if (deleting && ![...before.keys()].some((name) => local.has(name))) {
     throw new SyncError(
-      'Cookbook folder is empty. Check its mount or restore a file before syncing.',
+      'The previous cookbook is empty or missing. Check the mount and restore the synced files before retrying.',
     );
   }
 

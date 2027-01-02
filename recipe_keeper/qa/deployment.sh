@@ -36,7 +36,7 @@ check_install fresh
 test -f "$work/data/mealplan.json"
 test -f "$work/config/recipes/Deployment test - aaaaaaaa.md"
 # Recreate with the same volumes and deliberately broken optional settings.
-printf '%s\n' '{"time_zone":"Invalid/Zone","ollama_local_only":true,"ollama_url":"invalid","ollama_model":"test"}' \
+printf '%s\n' '{"time_zone":"Invalid/Zone","ollama_local_only":true,"ollama_url":"invalid","ollama_model":"test","openai_base_url":"https://example.invalid/v1","openai_model":"test","openai_api_key":"fixture-only"}' \
   >"$work/data/options.json"
 check_install restored
 echo 'Store configuration, container startup, Ingress isolation and storage recovery passed.'

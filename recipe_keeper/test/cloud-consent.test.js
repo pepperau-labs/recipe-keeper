@@ -24,10 +24,13 @@ async function startServer(t, options) {
   const server = cookbook({ directory: tempDir(t), ...options }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => server.close());
-  return async (route, body) => {
+  return async (route, body, user) => {
     const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/' + route, {
       method: body === undefined ? 'GET' : 'POST',
-      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+      headers: {
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(user && { 'X-Remote-User-Id': user }),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const data = await response.json();
@@ -158,4 +161,28 @@ test('unconfigured provider and invalid source never reach upstream', async (t) 
     assert.equal((await api('extract/cloud/preview', bad)).status, 400);
   }
   assert.equal(calls, 0);
+});
+
+test('one-time approvals stay with the same user, import and provider', async (t) => {
+  const calls = [];
+  const provider = { ...cloud };
+  const api = await startServer(t, {
+    cloud: provider,
+    cloudRequest: async (url, options) => {
+      calls.push(options.body);
+      return Response.json({ choices: [{ message: { content: JSON.stringify(structuredBody) } }] });
+    },
+  });
+  const source = { draftId: 'a'.repeat(32), text: 'Soup recipe', images: [] };
+  const preview = async () => (await api('extract/cloud/preview', source, 'cook-one')).data.token;
+  const send = (token, user, change) => api('extract/cloud/send', { token, ...source, ...change }, user);
+  assert.equal((await send(await preview(), 'cook-two')).status, 409);
+  assert.equal((await send(await preview(), 'cook-one', { draftId: 'b'.repeat(32) })).status, 409);
+  const token = await preview();
+  provider.model = 'different-model';
+  assert.equal((await send(token, 'cook-one')).status, 409);
+  assert.equal(calls.length, 0);
+  assert.equal((await send(await preview(), 'cook-one')).status, 200);
+  assert.equal(calls.length, 1);
+  assert.ok(!calls[0].includes(source.draftId) && !calls[0].includes('cook-one'));
 });
