@@ -222,6 +222,11 @@ export function cookbook({
           return json(200, { removed: true });
         }
         if (path === '/api/mealplan') {
+          if (input?.add) {
+            const added = plan.addRecipe(input.add.date, input.add.file, folder.list().recipes);
+            if (added) await syncPlan();
+            return json(200, { ...mealplanPayload(), added });
+          }
           const updates =
             input?.updates && typeof input.updates === 'object'
               ? input.updates

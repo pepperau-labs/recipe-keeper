@@ -410,15 +410,31 @@ label {
 }
 .detail-actions {
   display: flex;
-  gap: 6px;
+  gap: 4px;
   flex-wrap: wrap;
-  margin: 10px 0 12px;
+}
+.detail-actions button {
+  min-width: 44px;
+  padding-inline: clamp(6px, 1.2vw, 12px);
+  font-size: 0.82rem;
 }
 #back {
   margin-inline-end: auto;
 }
 #remove {
   color: var(--error-text);
+}
+@media (max-width: 360px) {
+  .detail-actions {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px 56px;
+  }
+  .detail-actions button {
+    padding-inline: 2px;
+  }
+  .detail-actions .back-label {
+    display: none;
+  }
 }
 #detail {
   overflow-wrap: anywhere;
@@ -442,9 +458,30 @@ label {
   border-inline-start: 1px solid var(--rule);
 }
 #detail .columns h2 {
+  display: flex;
+  align-items: center;
+  min-height: 45px;
   background: var(--panel-bg);
   border-block-end: 1px solid var(--rule-strong);
   padding: 9px 12px;
+}
+.checklist-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--panel-bg);
+  border-block-end: 1px solid var(--rule-strong);
+}
+#detail .checklist-heading h2 {
+  min-height: 44px;
+  border: 0;
+}
+#resetChecklist {
+  margin-inline-end: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  font-size: 0.8rem;
 }
 #items,
 #method {
@@ -454,15 +491,41 @@ label {
 #items li,
 #method li {
   margin: 0;
-  padding: 8px 12px 8px 0;
+  padding: 0;
   border-block-end: 1px solid var(--rule);
   font-size: 1rem;
 }
 #items {
-  padding-inline-start: 24px;
+  list-style: none;
 }
 #method {
   padding-inline-start: 32px;
+}
+.checklist-row label {
+  display: inline-flex;
+  vertical-align: middle;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 12px 10px 0;
+  font-weight: 400;
+  cursor: pointer;
+}
+#items .checklist-row label {
+  padding-inline-start: 12px;
+}
+.checklist-row input[type='checkbox'] {
+  flex: none;
+  margin: 2px 0 0;
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--green);
+}
+.checklist-row input:checked + .checklist-text {
+  text-decoration: line-through;
+  color: var(--muted);
 }
 #detailNotes {
   padding: 10px 12px;
@@ -541,7 +604,6 @@ li::marker {
 .photo-actions,
 .quantity,
 .stepper,
-.presets,
 #scaler,
 #thumbnails {
   display: flex;
@@ -566,8 +628,7 @@ li::marker {
   background: var(--panel-bg);
 }
 #photoField small,
-#amountCheck p,
-#scaleNotice {
+#amountCheck p {
   display: block;
   font-size: 0.86rem;
   color: var(--muted);
@@ -598,15 +659,92 @@ li::marker {
 #previews button:disabled {
   cursor: default;
 }
-#hero:has(#gallery:not([hidden])) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 40%);
-  gap: 14px;
-  align-items: start;
+#hero {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 6px 8px;
+  background: var(--panel-bg);
+  border: 1px solid var(--rule-strong);
+}
+#hero:has(#heroPhoto:not([hidden])) {
+  min-height: clamp(118px, 16vw, 156px);
+}
+#hero:has(#heroPhoto:not([hidden]))::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(to bottom, rgb(0 0 0 / 0.28), transparent 30%, rgb(0 0 0 / 0.88));
 }
 #heroPhoto {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
   margin: 0;
-  max-height: 240px;
+  height: 100%;
+  object-fit: cover;
+}
+.hero-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 10px;
+}
+.hero-heading h1 {
+  padding: 2px 2px 4px;
+  font-size: clamp(1.65rem, 3.5vw, 2.35rem);
+}
+#hero:has(#heroPhoto:not([hidden])) h1 {
+  color: white;
+  text-shadow: 0 1px 4px black;
+}
+#expandPhoto {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  padding: 0;
+}
+#expandPhoto svg {
+  width: 18px;
+  height: 18px;
+}
+#photoDialog,
+#photoDialog::backdrop {
+  background: rgb(15 19 16 / 0.92);
+}
+#photoDialog {
+  width: min(920px, 96vw);
+  max-width: 96vw;
+  max-height: 94vh;
+  padding: 8px;
+  color: white;
+  border: 1px solid var(--rule-strong);
+}
+.photo-dialog-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.photo-dialog-heading h2 {
+  font-size: 1.25rem;
+}
+#photoDialog button {
+  color: var(--text);
+}
+#expandedPhoto {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: min(72vh, 900px);
+  margin: 6px 0;
+  margin-inline: auto;
   object-fit: contain;
 }
 #thumbnails button {
@@ -623,8 +761,8 @@ li::marker {
   object-fit: cover;
 }
 #scaler {
-  margin-top: 10px;
-  gap: 8px;
+  padding: 4px 0;
+  gap: 4px 12px;
 }
 #scaler label {
   margin: 0;
@@ -634,8 +772,7 @@ li::marker {
   flex-wrap: wrap;
   gap: 6px;
 }
-.stepper,
-.presets {
+.stepper {
   gap: 0;
   border: 1px solid var(--rule);
   background: var(--surface);
@@ -643,18 +780,20 @@ li::marker {
 #scaler button,
 #target {
   border: 0;
-  padding: 6px 10px;
+  padding: 0;
   text-align: center;
   margin: 0;
   font-size: 1rem;
 }
-#scaler .presets button + button,
+#scaler button {
+  min-width: 44px;
+}
 #scaler #target,
 #scaler #more {
   border-inline-start: 1px solid var(--rule);
 }
 #target {
-  width: 4rem;
+  width: 3.5rem;
   appearance: textfield;
   padding-inline: 2px;
   font-variant-numeric: tabular-nums;
@@ -662,12 +801,24 @@ li::marker {
 #target::-webkit-inner-spin-button {
   appearance: none;
 }
-#scaler button[aria-pressed='true'] {
-  background: var(--green);
-  color: var(--on-accent);
-}
 #scaler button:disabled {
   cursor: default;
+}
+#scaleNotice,
+#original {
+  font-size: 0.83rem;
+}
+#scaleNotice {
+  color: var(--muted);
+}
+#scaleNotice:empty {
+  display: none;
+}
+#original {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  margin-inline-start: auto;
 }
 li small {
   margin-left: 8px;
@@ -675,14 +826,6 @@ li small {
   background: var(--chip-bg);
   color: var(--chip-text);
   padding: 3px 7px;
-}
-@media (max-width: 679px) {
-  #hero:has(#gallery:not([hidden])) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  #heroPhoto {
-    max-height: 180px;
-  }
 }
 #gitStatus {
   display: flex;
@@ -712,23 +855,7 @@ li small {
   font-size: 0.8rem;
   white-space: nowrap;
 }
-.base-yield {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.85rem;
-  font-weight: 400;
-  color: var(--muted);
-  margin: 0;
-}
-.base-yield input {
-  width: 4.5rem;
-  margin: 0;
-  padding: 8px 6px;
-  text-align: center;
-  font-size: 1rem;
-  font-variant-numeric: tabular-nums;
-}
+
 .preview-servings {
   max-width: 190px;
   font-size: 0.9rem;
@@ -1153,7 +1280,8 @@ li small {
   }
 }
 
-#pickerDialog {
+#pickerDialog,
+#planDialog {
   width: min(560px, 92vw);
   max-width: 92vw;
   max-height: 86vh;
@@ -1164,11 +1292,36 @@ li small {
   padding: 22px;
   box-sizing: border-box;
 }
-#pickerDialog::backdrop {
+#pickerDialog::backdrop,
+#planDialog::backdrop {
   background: rgb(0 0 0 / 0.55);
 }
-#pickerDialog h2 {
+#pickerDialog h2,
+#planDialog h2 {
   font-size: 1.3rem;
+}
+#planDialog {
+  width: min(380px, 92vw);
+  overflow-wrap: anywhere;
+}
+#planDate {
+  max-width: 100%;
+  min-height: 44px;
+  margin-block-end: 14px;
+}
+#planError {
+  color: var(--error-text);
+  margin-block-end: 8px;
+}
+#planNotice {
+  color: var(--link);
+  font-size: 0.85rem;
+}
+#planNotice:not(:empty) {
+  padding: 6px 10px;
+}
+#planError:empty {
+  display: none;
 }
 .picker-hint {
   color: var(--muted);

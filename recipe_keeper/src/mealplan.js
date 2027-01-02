@@ -2,6 +2,8 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { InputError } from './imports.js';
 
+const MAX_RECIPES_PER_DAY = 12;
+
 export function isIsoDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const y = Number(value.slice(0, 4));
@@ -55,7 +57,7 @@ function sanitizeStored(raw) {
       if (!item || typeof item.file !== 'string' || typeof item.title !== 'string' || seen.has(item.file)) continue;
       seen.add(item.file);
       clean.push({ file: item.file, title: item.title });
-      if (clean.length === 12) break;
+      if (clean.length === MAX_RECIPES_PER_DAY) break;
     }
     if (clean.length) out[date] = clean;
   }
@@ -83,6 +85,28 @@ export function createMealplan({ file, timeZone = 'Australia/Sydney', now = () =
     return cloneEntries(entries);
   }
 
+  const cutoffDate = () => shiftDays(todayInZone(timeZone, now()), -90);
+  function pruneAndPersist(next) {
+    const cutoff = cutoffDate();
+    for (const date of Object.keys(next)) {
+      if (date < cutoff) delete next[date];
+    }
+    persist(next);
+  }
+
+  function addRecipe(date, file, recipes) {
+    if (!isIsoDate(date) || date < cutoffDate()) throw new InputError('Choose a valid planner date.');
+    const recipe = recipes.find((r) => r.file === file);
+    if (!recipe) throw new InputError('Recipe is not in the cookbook.');
+    const day = entries[date] || [];
+    if (day.some((item) => item.file === file)) return false;
+    if (day.length >= MAX_RECIPES_PER_DAY) {
+      throw new InputError('Each day can hold up to ' + MAX_RECIPES_PER_DAY + ' recipes.');
+    }
+    pruneAndPersist({ ...entries, [date]: [...day, { file, title: recipe.title }] });
+    return true;
+  }
+
   function applyUpdates(updates, recipes) {
     if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
       throw new InputError('Send an object of dates to recipe lists.');
@@ -91,13 +115,11 @@ export function createMealplan({ file, timeZone = 'Australia/Sydney', now = () =
     if (!dates.length || dates.length > 40) throw new InputError('Update between 1 and 40 days at a time.');
     const byFile = new Map(recipes.map((r) => [r.file, r]));
     const next = cloneEntries(entries);
-    const maxPerDay = 12;
-
     for (const date of dates) {
       if (!isIsoDate(date)) throw new InputError('Use calendar dates in YYYY-MM-DD format.');
       const list = updates[date];
-      if (!Array.isArray(list) || list.length > maxPerDay) {
-        throw new InputError('Each day needs a list of up to ' + maxPerDay + ' recipes.');
+      if (!Array.isArray(list) || list.length > MAX_RECIPES_PER_DAY) {
+        throw new InputError('Each day needs a list of up to ' + MAX_RECIPES_PER_DAY + ' recipes.');
       }
       const clean = [];
       const seen = new Set();
@@ -111,11 +133,7 @@ export function createMealplan({ file, timeZone = 'Australia/Sydney', now = () =
       else delete next[date];
     }
 
-    const cutoff = shiftDays(todayInZone(timeZone, now()), -90);
-    for (const date of Object.keys(next)) {
-      if (date < cutoff) delete next[date];
-    }
-    persist(next);
+    pruneAndPersist(next);
     return rawEntries();
   }
 
@@ -144,5 +162,5 @@ export function createMealplan({ file, timeZone = 'Australia/Sydney', now = () =
     };
   }
 
-  return { applyUpdates, rawEntries, snapshot };
+  return { addRecipe, applyUpdates, rawEntries, snapshot };
 }

@@ -175,12 +175,26 @@ try {
   );
   const saved = readFileSync(note, 'utf8');
   assert.match(saved, /!\[Recipe photo\]\(photo-[a-f0-9]{64}\.jpg\)/);
+  const rice = page.locator('#items').getByRole('checkbox', { name: '⅓ cup rice' });
+  const cook = page.locator('#method').getByRole('checkbox', { name: 'Cook for 10 minutes.' });
+  await rice.check();
+  await cook.check();
   await page.fill('#target', '12');
   assert.equal(await page.innerText('#items li:first-child'), '1 cup rice');
   assert.equal(await page.innerText('#items li:nth-child(2)'), '3–6 eggs');
   assert.match(await page.innerText('#items li:last-child'), /salt to taste/);
   assert.equal(await page.innerText('#method li'), 'Cook for 10 minutes.');
-  await page.click('[data-factor="0.5"]');
+  assert.ok(await page.locator('#items').getByRole('checkbox', { name: '1 cup rice' }).isChecked());
+  assert.ok(await cook.isChecked());
+  await page.click('#back');
+  await page.getByRole('button', { name: /Photographed dish/ }).click();
+  assert.ok(await rice.isChecked());
+  assert.ok(await cook.isChecked());
+  await page.getByRole('button', { name: 'Reset checklist' }).click();
+  assert.equal(await rice.isChecked(), false);
+  assert.equal(await cook.isChecked(), false);
+  assert.equal(await page.locator('#baseServings, [data-factor]').count(), 0);
+  await page.fill('#target', '2');
   assert.equal(await page.inputValue('#target'), '2');
   assert.equal(await page.innerText('#items li:first-child'), '⅙ cup rice');
   await page.click('#more');
@@ -191,15 +205,46 @@ try {
   await page.waitForSelector('#cards img');
   await page.click('#cards button');
   await page.waitForFunction(() => document.querySelector('#heroPhoto').naturalWidth > 0);
+  assert.ok(await page.locator('#hero').evaluate((hero) => {
+    const photo = hero.querySelector('#heroPhoto').getBoundingClientRect();
+    const action = hero.querySelector('#addToPlanner').getBoundingClientRect();
+    return photo.top <= action.top && photo.bottom >= action.bottom && photo.right >= action.right;
+  }), 'Recipe actions should overlay the cover');
+  await page.setViewportSize({ width: 320, height: 700 });
+  await fits();
+  assert.ok(await page.locator('.detail-actions button').evaluateAll((buttons) => {
+    const bounds = buttons.map((button) => button.getBoundingClientRect());
+    return bounds.every((box) => box.top === bounds[0].top && box.width >= 44 && box.height >= 44);
+  }), 'Recipe actions should fit one row with touch targets at 320px');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Expand recipe photo' }).click();
+  await page.waitForSelector('#photoDialog[open]');
+  await page.waitForFunction(() => document.querySelector('#expandedPhoto').naturalWidth > 0);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#photoDialog[open]', { state: 'hidden' });
+  assert.ok(await page.locator('#expandPhoto').evaluate((button) => document.activeElement === button));
   assert.equal(await page.inputValue('#target'), '4');
   await page.click('#edit');
-  await page.setInputFiles('#attachments', {
-    name: 'another.png',
-    mimeType: 'image/png',
-    buffer: png,
-  });
+  const secondPng = Buffer.from(await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 200;
+    canvas.height = 500;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = 'gold';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL().split(',')[1];
+  }), 'base64');
+  await page.setInputFiles('#attachments', { name: 'another.png', mimeType: 'image/png', buffer: secondPng });
   await page.waitForSelector('#previews div:nth-child(2) img');
   await page.click('#previews div:nth-child(2) button:first-of-type');
+
+  await page.click('#draft .primary');
+  await page.waitForSelector('#detail');
+  await page.getByRole('button', { name: 'Expand recipe photo' }).click();
+  await page.getByRole('button', { name: 'Show photo 2' }).click();
+  assert.match(await page.getAttribute('#expandedPhoto', 'alt'), /photo 2$/);
+  await page.getByRole('button', { name: 'Close photo' }).click();
+  await page.click('#edit');
   await page.click('#previews div:nth-child(2) button:last-of-type');
   await page.click('#draft .primary');
   await page.waitForSelector('#detail');
@@ -243,21 +288,21 @@ try {
   await fits();
   assert.equal(await page.innerText('#targetLabel'), 'Servings');
   assert.equal(await page.inputValue('#target'), '4');
-  assert.equal(await page.inputValue('#baseServings'), '4');
+
   await page.fill('#target', '6');
   assert.equal(await page.innerText('#items li:nth-child(1)'), '375 ml water');
   assert.equal(await page.innerText('#items li:nth-child(2)'), '150 g flour');
   await page.click('#less');
   assert.equal(await page.inputValue('#target'), '5');
-  await page.click('[data-factor="2"]');
+  await page.fill('#target', '8');
   assert.equal(await page.inputValue('#target'), '8');
-  await page.click('[data-factor="1"]');
+  await page.fill('#target', '4');
   assert.equal(await page.inputValue('#target'), '4');
   assert.equal(await page.innerText('#items li:first-child'), '250 ml water');
   assert.equal(await page.innerText('#items li:last-child'), '100 g flour');
   await fits();
 
-  // Unknown servings still scale by servings through the base-servings field.
+  // Unknown servings scale in batches until the original yield is saved in Edit.
   await page.click('#back');
   await page.click('#manual');
   await page.fill('#title', 'Batch-only dish');
@@ -265,10 +310,9 @@ try {
   await page.fill('#steps', 'Bake.');
   await page.click('#draft .primary');
   await page.waitForSelector('#detail');
-  assert.equal(await page.innerText('#targetLabel'), 'Servings');
-  assert.equal(await page.inputValue('#baseServings'), '1');
-  await page.fill('#baseServings', '4');
-  await page.fill('#target', '6');
+  assert.equal(await page.innerText('#targetLabel'), 'Batches');
+  assert.equal(await page.inputValue('#target'), '1');
+  await page.fill('#target', '1.5');
   assert.equal(await page.innerText('#items li'), '300–450 g flour');
   await fits();
 
@@ -314,6 +358,29 @@ try {
   assert.equal(await page.innerText('#items li:first-child'), '562.5 g plain flour, sifted');
   assert.ok((await page.innerText('#items li:last-child')).startsWith('[?] 100 ml milk'));
   await fits();
+
+  // Add this recipe to a date with an existing menu, without leaving the recipe or duplicating it.
+  const readPlan = () => page.evaluate(async () => (await fetch('./api/mealplan')).json());
+  const recipes = await page.evaluate(async () => (await (await fetch('./api/library')).json()).recipes);
+  const existing = recipes.find((r) => r.title === 'Test').file;
+  const added = recipes.find((r) => r.title === 'Cake from cloud').file;
+  const future = new Date((await readPlan()).today + 'T12:00:00Z');
+  future.setUTCDate(future.getUTCDate() + 20);
+  const date = future.toISOString().slice(0, 10);
+  assert.equal((await page.request.post(origin + '/api/mealplan', {
+    data: { updates: { [date]: [existing] } },
+  })).ok(), true);
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole('button', { name: 'Add to planner' }).click();
+    await page.waitForSelector('#planDialog[open]');
+    assert.equal(await page.inputValue('#planDate'), (await readPlan()).today);
+    await page.fill('#planDate', date);
+    await page.getByRole('button', { name: 'Add recipe' }).click();
+    await page.waitForSelector('#planDialog[open]', { state: 'hidden' });
+    assert.deepEqual((await readPlan()).entries[date].map((r) => r.file), [existing, added]);
+    assert.equal(await page.innerText('#name'), 'Cake from cloud');
+    assert.equal(await page.inputValue('#target'), '6');
+  }
 
   // Food calendar & weekly menu: multi-pick recipes, persist across reload, quick assign,
   // remove, month view, navigation, copy week to next week, dark mode and mobile fit.

@@ -182,75 +182,92 @@ function imageSource(photo) {
 
 function showPhotos(recipe) {
   const photos = recipe.photos || [];
-  $('gallery').hidden = !photos.length;
-  $('thumbnails').replaceChildren();
-  $('heroPhoto').removeAttribute('src');
+  const cover = $('heroPhoto');
+  const expanded = $('expandedPhoto');
+  const expand = $('expandPhoto');
+  const thumbnails = $('thumbnails');
+  cover.hidden = expand.hidden = !photos.length;
+  thumbnails.hidden = photos.length < 2;
+  thumbnails.replaceChildren();
+  cover.removeAttribute('src');
+  expanded.removeAttribute('src');
+  expand.onclick = null;
   if (!photos.length) return;
+  cover.onerror = () => { cover.hidden = expand.hidden = true; };
+  cover.src = imageSource(photos[0]);
   function select(index) {
-    $('heroPhoto').alt = recipe.title + ' · photo ' + (index + 1);
-    $('heroPhoto').src = imageSource(photos[index]);
-    Array.from($('thumbnails').children).forEach((node, i) =>
+    expanded.alt = recipe.title + ' · photo ' + (index + 1);
+    expanded.src = imageSource(photos[index]);
+    Array.from(thumbnails.children).forEach((node, i) =>
       node.setAttribute('aria-pressed', i === index),
     );
   }
   if (photos.length > 1)
     photos.forEach((photo, index) => {
       const btn = element('button', '');
+      btn.type = 'button';
       btn.setAttribute('aria-label', 'Show photo ' + (index + 1));
       const img = new Image();
       img.alt = '';
       img.src = imageSource(photo);
       btn.append(img);
       btn.onclick = () => select(index);
-      $('thumbnails').append(btn);
+      thumbnails.append(btn);
     });
-  select(0);
+  expand.onclick = () => {
+    select(0);
+    $('photoDialog').showModal();
+  };
 }
 
-function setupScaling(recipe) {
+// Checklist state is temporary and separate from the saved recipe.
+const cookingChecks = new Map();
+
+function checklistRow(text, checked, onChange) {
+  const row = element('li', '', 'checklist-row');
+  const label = element('label', '');
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.checked = checked;
+  box.onchange = () => onChange(box.checked);
+  label.append(box, element('span', text, 'checklist-text'));
+  row.append(label);
+  return row;
+}
+
+function setupScaling(recipe, checked, toggle) {
   const ingredients = recipe.ingredients.map(parseIngredient);
+  const rows = ingredients.map((_, i) => {
+    const row = checklistRow('', checked.has(i), (value) => toggle(checked, i, value));
+    const text = row.querySelector('.checklist-text');
+    const amount = document.createTextNode('');
+    const badge = element('small', 'Unchanged');
+    text.append(amount, badge);
+    return { row, amount, badge };
+  });
+  $('items').replaceChildren(...rows.map(({ row }) => row));
   const target = $('target');
-  const base = $('baseServings');
-  const presets = document.querySelectorAll('[data-factor]');
-  base.value = recipe.servings ?? 1;
-  target.value = base.value;
-  $('targetLabel').textContent = 'Servings';
-  function baseNumber() {
-    const value = base.valueAsNumber;
-    return Number.isFinite(value) && value >= 1 && value <= 1000 ? value : recipe.servings ?? 1;
-  }
+  const base = recipe.servings ?? 1;
+  $('targetLabel').textContent = recipe.servings ? 'Servings' : 'Batches';
+  $('less').setAttribute('aria-label', recipe.servings ? 'Decrease servings' : 'Decrease batches');
+  $('more').setAttribute('aria-label', recipe.servings ? 'Increase servings' : 'Increase batches');
   function update(value) {
-    const baseValue = baseNumber();
-    const original = Math.round(baseValue * 4);
+    const original = base * 4;
     const scaled = Math.round(value * 4);
     if (!Number.isFinite(value) || value < 0.25 || value > 4000 || !Number.isInteger(value * 4)) {
       $('scaleNotice').textContent = 'Choose a number from ¼ to 4,000 in quarter steps.';
       return;
     }
-    $('items').replaceChildren(
-      ...ingredients.map((item) => {
-        const li = element('li', scaleIngredient(item, scaled, original));
-        if (scaled !== original && !item.quantity) li.append(element('small', 'Unchanged'));
-        return li;
-      }),
-    );
+    ingredients.forEach((item, i) => {
+      rows[i].amount.data = scaleIngredient(item, scaled, original);
+      rows[i].badge.hidden = scaled === original || Boolean(item.quantity);
+    });
     $('scaleNotice').textContent =
       scaled === original
-        ? recipe.servings && baseValue === recipe.servings
-          ? 'Original recipe'
-          : 'Set the original servings, then choose how many servings to cook.'
-        : 'Scaled from ' +
-          baseValue +
-          (baseValue === 1 ? ' serving' : ' servings') +
-          '. Only leading amounts change. Check instructions separately.';
+        ? ''
+        : 'Ingredient amounts scaled. Instructions stay the same.';
     $('less').disabled = value <= 0.25;
     $('more').disabled = value >= 4000;
-    presets.forEach((btn) =>
-      btn.setAttribute(
-        'aria-pressed',
-        String(scaled === Math.round(baseValue * Number(btn.dataset.factor) * 4)),
-      ),
-    );
   }
   function set(value) {
     const clamped = Math.max(0.25, Math.min(4000, value));
@@ -259,16 +276,11 @@ function setupScaling(recipe) {
   }
   target.oninput = () => update(target.valueAsNumber);
   target.onchange = () => {
-    if (!target.validity.valid) set(baseNumber());
+    if (!target.validity.valid) set(base);
   };
-  base.oninput = () => {
-    target.value = base.value || '1';
-    update(target.valueAsNumber || 1);
-  };
-  $('less').onclick = () => set((target.valueAsNumber || baseNumber()) - 1);
-  $('more').onclick = () => set((target.valueAsNumber || baseNumber()) + 1);
-  presets.forEach((btn) => (btn.onclick = () => set(baseNumber() * Number(btn.dataset.factor))));
-  set(recipe.servings ?? 1);
+  $('less').onclick = () => set((target.valueAsNumber || base) - 1);
+  $('more').onclick = () => set((target.valueAsNumber || base) + 1);
+  set(base);
 }
 
 let previewCustom = false;
@@ -379,11 +391,35 @@ $('websitePhoto').onclick = () =>
 function detail(recipe) {
   current = recipe;
   $('name').textContent = recipe.title;
+  $('planNotice').textContent = '';
   $('original').hidden = !recipe.url;
   $('original').href = recipe.url;
-  setupScaling(recipe);
+  const progress = cookingChecks.get(recipe.file);
+  if (!progress || progress.revision !== recipe.revision) {
+    cookingChecks.set(recipe.file, { revision: recipe.revision, items: new Set(), steps: new Set() });
+  }
+  const { items, steps } = cookingChecks.get(recipe.file);
+  const reset = $('resetChecklist');
+  const updateReset = () => { reset.hidden = !items.size && !steps.size; };
+  const toggle = (set, i, checked) => {
+    if (checked) set.add(i);
+    else set.delete(i);
+    updateReset();
+  };
+  reset.onclick = () => {
+    items.clear();
+    steps.clear();
+    const boxes = $('detail').querySelectorAll('.checklist-row input');
+    for (const box of boxes) box.checked = false;
+    boxes[0]?.focus();
+    updateReset();
+  };
+  updateReset();
+  setupScaling(recipe, items, toggle);
   showPhotos(recipe);
-  $('method').replaceChildren(...recipe.steps.map((line) => element('li', line)));
+  $('method').replaceChildren(...recipe.steps.map((line, i) =>
+    checklistRow(line, steps.has(i), (checked) => toggle(steps, i, checked)),
+  ));
   $('detailNotes').textContent = recipe.notes;
   show('detail');
 }
@@ -392,6 +428,7 @@ $('remove').onclick = async () => {
   if (!confirm('Delete “' + current.title + '” and its Markdown file?')) return;
   try {
     await api('remove', { file: current.file, revision: current.revision });
+    cookingChecks.delete(current.file);
     home();
   } catch (err) {
     message(err);
@@ -869,6 +906,53 @@ function queueUpdates(updates) {
     .catch((err) => message(err));
   return menuQueue;
 }
+
+const planDialog = $('planDialog');
+const planDate = $('planDate');
+let planFile;
+$('addToPlanner').onclick = async () => {
+  const recipe = current;
+  $('addToPlanner').disabled = true;
+  try {
+    const { today } = await api('mealplan');
+    if ($('detail').hidden || current !== recipe) return;
+    planFile = recipe.file;
+    $('planRecipe').textContent = recipe.title;
+    $('planError').textContent = '';
+    planDate.min = isoShift(today, -90);
+    planDate.value = today;
+    $('addToPlanner').disabled = false;
+    planDialog.showModal();
+  } catch (err) {
+    if (!$('detail').hidden && current === recipe) message(err);
+  } finally {
+    $('addToPlanner').disabled = false;
+  }
+};
+$('planCancel').onclick = () => planDialog.close();
+planDialog.oncancel = (event) => {
+  if ($('planSave').disabled) event.preventDefault();
+};
+$('planForm').onsubmit = (event) => {
+  event.preventDefault();
+  if ($('planSave').disabled) return;
+  const date = planDate.value;
+  const file = planFile;
+  planDate.disabled = $('planSave').disabled = $('planCancel').disabled = true;
+  $('planError').textContent = '';
+  menuQueue = menuQueue.then(async () => {
+    mealplan = await api('mealplan', { add: { date, file } });
+    menuNotice = '';
+    renderMenu();
+    $('planNotice').textContent = (mealplan.added ? 'Added to ' : 'Already on ') + fmtLong(date) +
+      (mealplan.calendar?.status === 'error' ? ' · Saved locally; Home Assistant calendar sync failed.' : '');
+    planDialog.close();
+  }).catch((err) => {
+    $('planError').textContent = err.message;
+  }).finally(() => {
+    planDate.disabled = $('planSave').disabled = $('planCancel').disabled = false;
+  });
+};
 
 function filesOn(iso) {
   return (mealplan?.entries?.[iso] || []).map((x) => x.file);
