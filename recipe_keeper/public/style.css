@@ -371,6 +371,7 @@ h2 {
 #detailNotes:empty {
   display: none;
 }
+#warnings,
 #error {
   background: var(--error-bg);
   padding: 14px;
@@ -1236,6 +1237,9 @@ li small {
   justify-content: space-between;
   gap: 2px;
 }
+.mobile-date {
+  display: none;
+}
 .cal-day-num {
   border: 0;
   background: transparent;
@@ -1309,6 +1313,8 @@ li small {
   min-height: 44px;
   margin-block-end: 14px;
 }
+.menu-status.warning,
+#pickerError,
 #planError {
   color: var(--error-text);
   margin-block-end: 8px;
@@ -1320,6 +1326,7 @@ li small {
 #planNotice:not(:empty) {
   padding: 6px 10px;
 }
+#pickerError:empty,
 #planError:empty {
   display: none;
 }
@@ -1426,6 +1433,12 @@ li small {
     flex-direction: row;
     flex-wrap: wrap;
     align-items: flex-start;
+  }
+  .desktop-date, .cal-add {
+    display: none;
+  }
+  .mobile-date {
+    display: inline;
   }
   .cal-top {
     min-width: 78px;

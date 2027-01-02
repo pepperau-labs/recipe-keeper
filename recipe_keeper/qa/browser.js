@@ -66,7 +66,8 @@ try {
     console.log(e);
     errors.push(e);
   });
-  page.on('dialog', (dialog) => dialog.accept());
+  let keepDraft = false;
+  page.on('dialog', (dialog) => keepDraft ? dialog.dismiss() : dialog.accept());
   const origin = 'http://127.0.0.1:' + app.address().port;
   await page.route('**/*', (route) => {
     const url = route.request().url();
@@ -112,6 +113,19 @@ try {
   assert.equal(await darkPage.getAttribute('html', 'data-theme'), 'dark');
   assert.equal(await darkPage.getAttribute('#themeToggle', 'aria-pressed'), 'true');
   await darkPage.close();
+  await page.click('#manual');
+  await page.fill('#title', 'Unsaved changes');
+  keepDraft = true;
+  for (const tab of ['#tabMenu', '#tabCookbook']) {
+    await page.click(tab);
+    assert.ok(await page.isVisible('#review'));
+    assert.equal(await page.inputValue('#title'), 'Unsaved changes');
+  }
+  keepDraft = false;
+  await page.click('#tabCookbook');
+  await page.click('#manual');
+  assert.equal(await page.inputValue('#title'), '');
+  await page.click('#cancel');
   await page.click('#link');
   await page.fill('#url', 'https://example.org/lemon');
   await page.click('#web button');
@@ -336,6 +350,7 @@ try {
   await page.click('#consentCancel');
   await page.waitForFunction(() => !document.getElementById('consentDialog').open);
   assert.equal(cloudCalls.length, 0, 'declining consent must not contact upstream');
+  assert.equal(await page.textContent('#consentText'), '');
   assert.equal(await page.inputValue('#ingredients'), '999 g manual edit');
 
   await page.click('#extractCloud');
@@ -384,9 +399,10 @@ try {
 
   // Food calendar & weekly menu: multi-pick recipes, persist across reload, quick assign,
   // remove, month view, navigation, copy week to next week, dark mode and mobile fit.
-  await page.click('#back');
+  // Enter directly from a newly saved recipe. The picker must include it.
   await page.click('#tabMenu');
-  await page.waitForSelector('#menu:not([hidden])');
+  await page.waitForSelector('#menu:not([inert]) .menu-day');
+  assert.ok((await page.innerText('#quickRecipe')).includes('Cake from cloud'));
   assert.equal(await page.locator('.menu-day').count(), 7);
   await fits();
 
@@ -404,6 +420,33 @@ try {
   await page.click('#tabMenu');
   await page.waitForSelector('.menu-day');
   assert.equal(await page.locator('.menu-day').nth(0).locator('.menu-item').count(), 2);
+
+  // While the picker is open another household member changes Tuesday.
+  const tuesday = (await readPlan()).week[1];
+  await page.locator('.menu-day').nth(1).locator('[data-add-day]').click();
+  await page.locator('#pickerList input').first().check();
+  const selected = await page.locator('#pickerList input').first().inputValue();
+  const other = recipes.find((recipe) => recipe.file !== selected).file;
+  await page.request.post(origin + '/api/mealplan', { data: { add: { date: tuesday, file: other } } });
+  await page.click('#pickerSave');
+  await page.waitForSelector('#pickerDialog[open] #pickerError:not(:empty)');
+  assert.match(await page.innerText('#pickerError'), /changed/);
+  assert.deepEqual((await readPlan()).entries[tuesday].map((r) => r.file), [other]);
+  assert.equal(await page.locator('#pickerList input:checked').count(), 2);
+  await page.click('#pickerSave');
+  await page.waitForSelector('#pickerDialog', { state: 'hidden' });
+  assert.deepEqual((await readPlan()).entries[tuesday].map((r) => r.file), [other, selected]);
+
+  // A failed write must leave the picker and selections available for retry.
+  await page.locator('.menu-day').nth(1).locator('[data-add-day]').click();
+  await page.route('**/api/mealplan', (route) => route.fulfill({
+    status: 500, json: { error: 'Check app storage.' },
+  }), { times: 1 });
+  await page.click('#pickerSave');
+  await page.waitForSelector('#pickerError:not(:empty)');
+  assert.match(await page.innerText('#pickerError'), /storage/);
+  assert.equal(await page.locator('#pickerList input:checked').count(), 2);
+  await page.click('#pickerCancel');
 
   const quickOption = await page.locator('#quickRecipe option').nth(2).innerText();
   await page.selectOption('#quickRecipe', { index: 2 });

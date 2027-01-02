@@ -49,8 +49,10 @@ async function api(path, data) {
         }
       : {},
   );
+  if (!response.headers.get('content-type')?.includes('application/json'))
+    throw new Error('Recipe Keeper is unavailable. Check your connection or reopen the app in Home Assistant.');
   const value = await response.json();
-  if (!response.ok) throw new Error(value.error);
+  if (!response.ok) throw Object.assign(new Error(value.error), { status: response.status });
   return value;
 }
 
@@ -146,10 +148,15 @@ $('syncNow').onclick = async () => {
   }
 };
 setInterval(pollSync, 5000);
+let refreshId = 0;
 async function refresh() {
+  const request = ++refreshId;
   try {
     const result = await api('library');
+    if (request !== refreshId) return;
     library = result.recipes;
+    $('warnings').hidden = !result.warnings?.length;
+    $('warnings').textContent = result.warnings?.join(' ') || '';
     dailyFile = result.daily?.file;
     showSync(result.sync);
     model = result.model;
@@ -158,8 +165,10 @@ async function refresh() {
     $('skipped').hidden = !result.skipped.length;
     $('skipped').textContent = 'Could not read these files: ' + result.skipped.join(', ');
     render();
+    return true;
   } catch (err) {
     message(err);
+    return false;
   }
 }
 function home() {
@@ -528,10 +537,20 @@ function clearDraft() {
   $('draft').reset();
   $('pages').replaceChildren();
   $('raw').textContent = '';
+  $('proposalIngredients').replaceChildren();
+  $('proposalSteps').replaceChildren();
+  $('proposalTitle').textContent = $('proposalServings').textContent = '';
+  $('doublePreview').replaceChildren();
+}
+function leaveDraft() {
+  if ($('library').inert || $('cancel').disabled) return false;
+  if (!draft) return true;
+  if (!confirm('Discard this draft?')) return false;
+  clearDraft();
+  return true;
 }
 $('cancel').onclick = () => {
-  if (!confirm('Discard this draft?')) return;
-  clearDraft();
+  if (!leaveDraft()) return;
   if (current) detail(current);
   else home();
 };
@@ -593,6 +612,8 @@ let pendingConsent = null;
 const consentDialog = $('consentDialog');
 function closeConsentDialog() {
   if (consentDialog.open) consentDialog.close();
+  $('consentText').textContent = '';
+  $('consentImages').replaceChildren();
 }
 async function cancelConsent() {
   const pending = pendingConsent;
@@ -608,7 +629,7 @@ async function cancelConsent() {
 }
 consentDialog.addEventListener('cancel', (event) => {
   event.preventDefault();
-  cancelConsent();
+  if (!$('consentSend').disabled) cancelConsent();
 });
 $('consentCancel').onclick = cancelConsent;
 
@@ -620,7 +641,10 @@ $('extractCloud').onclick = async () => {
   try {
     const source = { text: draft.text || '', images: draft.images || [] };
     const preview = await api('extract/cloud/preview', source);
-    if (draft !== pending) return;
+    if (draft !== pending) {
+      await api('extract/cloud/cancel', { token: preview.token });
+      return;
+    }
     pendingConsent = { token: preview.token, text: source.text, images: source.images };
     $('consentSummary').textContent =
       preview.provider + ' · Model ' + preview.model + ' · ' + preview.reason;
@@ -658,7 +682,8 @@ $('consentSend').onclick = async () => {
   const pending = pendingConsent;
   if (!pending) return;
   pendingConsent = null;
-  $('consentSend').disabled = true;
+  $('consentCancel').disabled = $('consentSend').disabled = true;
+  $('consentSend').textContent = 'Sending…';
   try {
     const result = await api('extract/cloud/send', {
       token: pending.token,
@@ -672,7 +697,8 @@ $('consentSend').onclick = async () => {
     $('advice').textContent =
       err.message + ' Your draft is unchanged — preview again to approve a fresh send.';
   } finally {
-    $('consentSend').disabled = false;
+    $('consentCancel').disabled = $('consentSend').disabled = false;
+    $('consentSend').textContent = 'Send once';
   }
 };
 
@@ -684,6 +710,7 @@ function lines(id) {
 }
 $('draft').onsubmit = async (event) => {
   event.preventDefault();
+  if (!draft || $('cancel').disabled) return;
   const { id, file, revision } = draft;
   const title = $('title').value.trim(),
     url = $('sourceUrl').value.trim();
@@ -697,7 +724,8 @@ $('draft').onsubmit = async (event) => {
   )
     return;
   const save = $('draft').querySelector('.primary');
-  save.disabled = $('cancel').disabled = $('extract').disabled = true;
+  save.disabled = $('cancel').disabled = $('draft').inert = true;
+  save.textContent = 'Saving…';
   try {
     const recipe = await api('recipes', {
       id,
@@ -717,7 +745,8 @@ $('draft').onsubmit = async (event) => {
   } catch (err) {
     message(err);
   } finally {
-    save.disabled = $('cancel').disabled = $('extract').disabled = false;
+    save.disabled = $('cancel').disabled = $('draft').inert = false;
+    save.textContent = 'Save recipe';
   }
 };
 
@@ -842,6 +871,7 @@ let menuMonthStart = null;
 let menuNotice = '';
 let pickerDate = null;
 let pickerSelected = new Set();
+let pickerOriginal = [];
 let menuQueue = Promise.resolve();
 
 const isoShift = (iso, n) => {
@@ -867,43 +897,90 @@ const shiftMonthFirst = (iso, n) => {
 };
 
 function openMenu() {
+  if (!leaveDraft()) return;
+  current = null;
   show('menu');
-  if (!mealplan) loadMealplan();
-  else renderMenu();
+  menuNotice = '';
+  menuQueue = menuQueue.then(loadMealplan);
 }
 $('tabMenu').onclick = openMenu;
-$('tabCookbook').onclick = home;
+$('tabCookbook').onclick = () => {
+  if (leaveDraft()) home();
+};
 
 function baseMenuStatus() {
   const cal = mealplan?.calendar;
-  if (!cal?.configured) return 'Saved locally (not linked to a Home Assistant calendar)';
-  if (cal.status === 'synced') return 'Saved · Home Assistant food calendar up to date';
-  if (cal.status === 'error') return 'Saved locally · Home Assistant calendar sync issue: ' + cal.message;
-  return 'Saved locally';
+  if (!cal?.configured) return 'Saved locally';
+  if (cal.status === 'synced') return 'Saved · Home Assistant calendar up to date';
+  if (cal.status === 'error') return 'Saved locally · Calendar sync will retry. ' + cal.message;
+  return 'Saved locally · Syncing with Home Assistant…';
 }
+
+function showMenuStatus() {
+  $('menuStatus').classList.toggle('warning', mealplan.calendar.status === 'error');
+  $('menuStatus').textContent = (menuNotice ? menuNotice + ' · ' : '') + baseMenuStatus();
+}
+
+setInterval(async () => {
+  const currentPlan = mealplan;
+  if (document.hidden || $('menu').hidden ||
+      !['syncing', 'error'].includes(currentPlan?.calendar.status)) return;
+  try {
+    const status = await api('mealplan/calendar');
+    if (currentPlan !== mealplan) return;
+    mealplan.calendar = status;
+    showMenuStatus();
+  } catch {
+    $('menuStatus').textContent = 'Saved locally · Waiting for Recipe Keeper…';
+  }
+}, 5000);
 
 async function loadMealplan() {
+  $('menu').inert = true;
+  $('menuStatus').textContent = 'Loading menu…';
   try {
-    mealplan = await api('mealplan');
-    if (!menuWeekStart) menuWeekStart = isoMonday(mealplan.today);
-    if (!menuMonthStart) menuMonthStart = mealplan.today.slice(0, 8) + '01';
+    const [plan, loaded] = await Promise.all([api('mealplan'), refresh()]);
+    if (loaded === false) throw new Error('Could not load the cookbook. Reopen Food calendar to retry.');
+    mealplan = plan;
     renderMenu();
   } catch (err) {
-    message(err);
+    $('menuStatus').textContent = 'Could not load the menu. Open Food calendar to retry.';
+    if (!$('menu').hidden) message(err);
+    return;
   }
+  $('menu').inert = false;
 }
 
-async function saveUpdatesNow(updates) {
-  const result = await api('mealplan', { updates });
-  mealplan = result;
-  renderMenu();
-}
-
-function queueUpdates(updates) {
-  menuNotice = '';
-  menuQueue = menuQueue
-    .then(() => saveUpdatesNow(updates))
-    .catch((err) => message(err));
+function queueChange(change, notice = '') {
+  menuQueue = menuQueue.then(async () => {
+    message(null);
+    menuNotice = '';
+    $('menuStatus').textContent = 'Saving menu…';
+    try {
+      mealplan = await api('mealplan', change);
+      menuNotice = notice;
+      renderMenu();
+      return true;
+    } catch (err) {
+      if (err.status === 409) await loadMealplan();
+      else showMenuStatus();
+      if ($('pickerDialog').open) {
+        if (err.status === 409 && !$('menu').inert) {
+          // Replay only this cook's changes on the new list for explicit review.
+          const additions = [...pickerSelected].filter((file) => !pickerOriginal.includes(file));
+          const removals = pickerOriginal.filter((file) => !pickerSelected.has(file));
+          openPicker(pickerDate);
+          for (const file of removals) pickerSelected.delete(file);
+          for (const file of additions) {
+            if (library.some((recipe) => recipe.file === file)) pickerSelected.add(file);
+          }
+          renderPickerList();
+        }
+        $('pickerError').textContent = err.message;
+      } else message(err);
+      return false;
+    }
+  });
   return menuQueue;
 }
 
@@ -961,7 +1038,9 @@ function filesOn(iso) {
 function openPicker(iso) {
   if (!mealplan) return;
   pickerDate = iso;
-  pickerSelected = new Set(filesOn(iso));
+  pickerOriginal = filesOn(iso);
+  pickerSelected = new Set(pickerOriginal);
+  $('pickerError').textContent = '';
   $('pickerTitle').textContent = 'Pick recipes for ' + fmtLong(iso);
   $('pickerSearch').value = '';
   renderPickerList();
@@ -972,7 +1051,8 @@ function renderPickerList() {
   const list = $('pickerList');
   list.replaceChildren();
   const term = $('pickerSearch').value.trim().toLowerCase();
-  for (const r of library) {
+  const missing = (mealplan.entries[pickerDate] || []).filter((r) => r.missing);
+  for (const r of [...missing, ...library]) {
     if (![r.title, ...(r.ingredients || [])].join(' ').toLowerCase().includes(term)) continue;
     const label = document.createElement('label');
     label.className = 'picker-item';
@@ -981,6 +1061,12 @@ function renderPickerList() {
     cb.value = r.file;
     cb.checked = pickerSelected.has(r.file);
     cb.onchange = () => {
+      if (cb.checked && pickerSelected.size >= 12) {
+        cb.checked = false;
+        $('pickerError').textContent = 'Choose up to 12 recipes. Untick one before adding another.';
+        return;
+      }
+      $('pickerError').textContent = '';
       if (cb.checked) pickerSelected.add(r.file);
       else pickerSelected.delete(r.file);
       $('pickerCount').textContent = pickerSelected.size + ' selected';
@@ -995,7 +1081,9 @@ function renderPickerList() {
     text.className = 'picker-text';
     text.textContent = r.title;
     const small = document.createElement('small');
-    small.textContent = (r.servings ? 'Serves ' + r.servings + ' · ' : '') + (r.ingredients?.length || 0) + ' ingredients';
+    small.textContent = r.missing
+      ? 'Missing from cookbook · Untick to remove'
+      : (r.servings ? 'Serves ' + r.servings + ' · ' : '') + r.ingredients.length + ' ingredients';
     text.append(small);
     label.append(cb, text);
     list.append(label);
@@ -1005,15 +1093,21 @@ function renderPickerList() {
 }
 $('pickerSearch').oninput = renderPickerList;
 $('pickerCancel').onclick = () => $('pickerDialog').close();
+$('pickerDialog').oncancel = (event) => {
+  if ($('pickerSave').disabled) event.preventDefault();
+};
 $('pickerSave').onclick = async () => {
-  if (!pickerDate) return;
-  const ordered = [];
-  for (const f of filesOn(pickerDate)) if (pickerSelected.has(f) && !ordered.includes(f)) ordered.push(f);
-  for (const r of library) if (pickerSelected.has(r.file) && !ordered.includes(r.file)) ordered.push(r.file);
-  const targetDate = pickerDate;
-  menuNotice = '';
-  await queueUpdates({ [targetDate]: ordered });
-  $('pickerDialog').close();
+  if (!pickerDate || $('pickerSave').disabled) return;
+  $('pickerSave').disabled = $('pickerCancel').disabled = $('pickerList').inert = $('pickerSearch').disabled = true;
+  try {
+    const saved = await queueChange({
+      updates: { [pickerDate]: [...pickerSelected] },
+      expected: { [pickerDate]: pickerOriginal },
+    });
+    if (saved) $('pickerDialog').close();
+  } finally {
+    $('pickerSave').disabled = $('pickerCancel').disabled = $('pickerList').inert = $('pickerSearch').disabled = false;
+  }
 };
 
 function buildDayCard(iso) {
@@ -1054,7 +1148,7 @@ function buildDayCard(iso) {
     remove.className = 'menu-remove';
     remove.textContent = '×';
     remove.setAttribute('aria-label', 'Remove ' + item.title + ' from ' + iso);
-    remove.onclick = () => queueUpdates({ [iso]: filesOn(iso).filter((f) => f !== item.file) });
+    remove.onclick = () => queueChange({ remove: { date: iso, file: item.file } });
     row.append(open, remove);
     items.append(row);
   }
@@ -1092,7 +1186,8 @@ function buildMonthGrid() {
     const num = document.createElement('button');
     num.type = 'button';
     num.className = 'cal-day-num';
-    num.textContent = String(Number(iso.slice(8, 10)));
+    num.append(element('span', fmtShort(iso), 'mobile-date'),
+      element('span', String(Number(iso.slice(8, 10))), 'desktop-date'));
     num.setAttribute('aria-label', 'Add recipes on ' + iso);
     num.onclick = () => openPicker(iso);
     const plus = document.createElement('button');
@@ -1115,10 +1210,15 @@ function buildMonthGrid() {
       chip.onclick = () => {
         const live = library.find((r) => r.file === item.file);
         if (live) detail(live);
+        else openPicker(iso);
       };
       chips.append(chip);
     }
-    if (items.length > 4) chips.append(element('small', '+' + (items.length - 4) + ' more'));
+    if (items.length > 4) {
+      const more = element('button', '+' + (items.length - 4) + ' more', 'menu-chip');
+      more.onclick = () => openPicker(iso);
+      chips.append(more);
+    }
     cell.append(chips);
     grid.append(cell);
   }
@@ -1164,9 +1264,10 @@ function renderMenu() {
   const dayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   document.querySelectorAll('.quick-day').forEach((btn, i) => {
     const iso = isoShift(menuWeekStart, i);
+    btn.disabled = !select.value;
     btn.title = 'Add selected recipe to ' + dayLabels[i] + ' ' + fmtShort(iso);
   });
-  $('menuStatus').textContent = (menuNotice ? menuNotice + ' · ' : '') + baseMenuStatus();
+  showMenuStatus();
 }
 
 $('modeWeek').onclick = () => {
@@ -1198,30 +1299,11 @@ document.querySelectorAll('.quick-day').forEach((btn, i) => {
     const f = $('quickRecipe').value;
     if (!f || !mealplan) return;
     const iso = isoShift(menuWeekStart, i);
-    const cur = filesOn(iso);
-    if (!cur.includes(f)) cur.push(f);
-    queueUpdates({ [iso]: cur });
+    queueChange({ add: { date: iso, file: f } });
   };
 });
 $('copyWeekNext').onclick = () => {
-  if (!mealplan) return;
-  const updates = {};
-  for (let i = 0; i < 7; i++) {
-    const src = isoShift(menuWeekStart, i);
-    const dest = isoShift(menuWeekStart, i + 7);
-    const cur = (mealplan.entries[dest] || []).map((x) => x.file);
-    const merged = [...cur];
-    for (const f of filesOn(src)) if (!merged.includes(f)) merged.push(f);
-    updates[dest] = merged;
-  }
-  menuNotice = 'Copied week to next week';
-  menuQueue = menuQueue
-    .then(() => saveUpdatesNow(updates))
-    .then(() => {
-      menuNotice = 'Copied week to next week';
-      renderMenu();
-    })
-    .catch((err) => message(err));
+  if (mealplan) queueChange({ copyWeek: menuWeekStart }, 'Copied week to next week');
 };
 
 home();

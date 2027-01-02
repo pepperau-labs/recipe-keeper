@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 work=$(mktemp -d)
 name="rk-check-${work##*.}"
+name=${name,,}
 supervisor=ghcr.io/home-assistant/amd64-hassio-supervisor:2026.12.4
 cleanup() {
   docker rm -f "$name" >/dev/null 2>&1 || true
