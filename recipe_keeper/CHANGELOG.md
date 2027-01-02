@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1
+
+- Make the cookbook, recipe editor and food calendar denser, with square controls, clearer section labels and ruled rows.
+- Keep ingredients and instructions side by side and the full seven-column month grid on iPad-sized screens in portrait and landscape.
+
 ## 0.6.0
 
 - Add a **Food calendar** tab with **Week menu** and **Month calendar** views. Pick several recipes per day from a searchable multi-select picker, quick-add a recipe to any weekday, remove single dishes, navigate weeks or months and copy a week to the next week.
