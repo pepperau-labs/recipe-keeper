@@ -17,7 +17,7 @@ The [Home Assistant repository guide](https://contributors.home-assistant.io/app
 
 ### Move from a local installation
 
-Home Assistant treats a repository install as a separate app. Back up the old app’s recipes, images and configuration. Stop the old app before starting the new one so they cannot sync or publish MQTT messages at the same time. Restore the files into the new app’s configuration folder, or sync from the cookbook if you have verified that all changes reached Git. Re-enter configuration and confirm your recipes and photos are available before removing the old installation.
+Home Assistant treats a repository install as a separate app. Back up the old app’s recipes, images, configuration and private app data. The meal plan lives in `/data/mealplan.json` and cannot be recovered from the Git cookbook. Stop the old app before starting the new one so they cannot sync or publish MQTT messages at the same time. Restore the files into the new app’s configuration folder, or sync from the cookbook if you have verified that all changes reached Git. Re-enter configuration and confirm your recipes and photos are available before removing the old installation.
 
 ## Install as a local Home Assistant app
 
@@ -25,7 +25,7 @@ Download the Recipe Keeper app ZIP from the [releases page](https://github.com/p
 
 Open **Settings → Apps → App store**, refresh the store and find **Recipe Keeper** under **Local apps**. Install it, start it and enable **Show in sidebar**. The local build needs internet access to download the base container image and packages. For updates, replace the app code folder, refresh the store and update or rebuild. Personal recipes live separately.
 
-The app expects Home Assistant Ingress on port 8099 and publishes no host port. Anyone with access to this app can change the same recipes. It does not request Home Assistant Core API privileges.
+The app expects Home Assistant Ingress on port 8099 and publishes no host port. Anyone with access to this app can change the same recipes. The manifest requests Home Assistant Core API access for the optional food calendar. The app uses Supervisor credentials and leaves calendar sync off until you set an entity. An invalid time zone produces a warning and uses UTC until corrected.
 
 ## Connect a Forgejo cookbook
 
@@ -50,7 +50,7 @@ mqtt_enabled: false
 
 The app fetches on startup, every 1–1,440 minutes as configured, and shortly after a local save or deletion. **Sync now** performs the same exchange. Saving still works without a network connection. The next successful pass picks up offline edits. Leaving `git_url` empty disables sync.
 
-The first exchange combines files present on just one side. Subsequent exchanges compare each file with the last successful Git commit. Independent changes merge. A deletion propagates when the other copy is unchanged. If a previously populated folder with multiple files becomes completely empty, sync pauses to guard against a missing mount. Only supported Markdown and photo files at the top level of the cookbook are transferred. This includes unlinked photos. Keep unrelated files elsewhere. Git history can retain content after it is deleted. No app settings or tokens belong in the cookbook. The local Git history lives separately in the app’s private data folder.
+The first exchange combines files present on just one side. Subsequent exchanges compare each file with the last successful Git commit. Independent changes merge. A deletion propagates when the other copy is unchanged. If none of the previously synced filenames remain and Git would receive deletions, sync pauses to guard against a missing mount. This also applies to a single recipe. Check the mount and restore the previous files before retrying. To intentionally empty the cookbook, back up both copies and remove the files in the Git repository too. Only supported Markdown and photo files at the top level of the cookbook are transferred. This includes unlinked photos. Keep unrelated files elsewhere. Git history can retain content after it is deleted. No app settings or tokens belong in the cookbook. The local Git history lives separately in the app’s private data folder.
 
 If both copies of a file changed, the app pauses the exchange and lists the filenames. Compare them in Forgejo and the app’s public configuration folder. Back up both copies, then give both sides identical content. To keep both versions, also copy one under another name. Press **Sync now**. A malformed Markdown file or symbolic link must be fixed before sync can continue. Never force-push the recipes branch. If you restore an older backup, disable sync first and reconcile the files before reconnecting.
 
@@ -71,16 +71,18 @@ The broker retains these state values, menu attributes and device availability. 
 
 ## Food calendar and weekly menu
 
-Open the **Food calendar** tab in Recipe Keeper. Use **Week menu** to see Monday to Sunday or **Month calendar** to see a month grid. Click **+ Add recipe** on any day (or a day number in Month view) to tick several recipes at once from the picker. The **Quick add** strip adds the selected recipe to any weekday in one tap. **Copy week to next week** duplicates the current week to the following week.
+Open the **Food calendar** tab in Recipe Keeper. Use **Week menu** to see Monday to Sunday or **Month calendar** to see a month grid. Click **+ Add recipe** on any day (or a day number in Month view) to tick several recipes at once from the picker. The **Quick add** strip adds the selected recipe to any weekday in one tap. **Copy week to next week** adds the selected week’s recipes to the next week, preserving existing meals and skipping duplicates. Each day can hold 12 recipes. If a day would overflow, the whole copy stops. If another cook changes the same day while your picker is open, review the combined choices and save again.
 
-Menus are saved in `/data/mealplan.json` in the app's data storage, outside the cookbook folder. They are never committed or pushed to Git.
+Menus are saved in `/data/mealplan.json` in the app's data storage, outside the cookbook folder. They are never committed or pushed to Git. The planner keeps the last 90 days and future plans. It drops older dates on the next edit without deleting historical calendar events.
+
+If the planner file cannot be read, Recipe Keeper pauses planner edits and calendar writes. The cookbook stays available. Stop the app, keep a copy of the damaged file, restore the planner from your app backup and restart. A missing planner file starts an empty local menu and leaves existing calendar events alone.
 
 To show the menu in Home Assistant as a real calendar:
 
 1. In Home Assistant go to **Settings → Devices & services → Add integration → Local Calendar**. Enter the name `Recipe Keeper Food` and choose **Create an empty calendar**. Home Assistant creates a calendar entity (by default `calendar.recipe_keeper_food`).
-2. In Recipe Keeper's Configuration tab keep `calendar_entity` set to that entity ID (or leave blank to keep menus in Recipe Keeper only). Save and restart the app.
+2. Set `calendar_entity` to that entity ID in Recipe Keeper’s Configuration tab. Save and restart the app. New installations leave the field blank. After an upgrade, check that your chosen entity is still set if you use calendar sync. Clearing the field stops future sync and leaves previous events in place.
 
-Planned meals appear as all-day events on that Local Calendar and can be added to any dashboard Calendar card or viewed in Home Assistant's **Calendar** sidebar panel. Recipe Keeper syncs only events it created (tagged with `[Recipe Keeper]` in the description) and never removes events you add by hand. Recipe Keeper uses Supervisor's Home Assistant API access (`homeassistant_api: true` in the app manifest) — you never put a Home Assistant token in options.
+Planned meals appear as all-day events on that Local Calendar and can be added to any dashboard Calendar card or viewed in Home Assistant's **Calendar** sidebar panel. Recipe Keeper identifies its own all-day events by the two opening lines `[Recipe Keeper]` and `Planned in Recipe Keeper`. Keep those lines intact and avoid copying them to other events. Edits update the existing event. Removing the final recipe clears the managed event for that date. Local saves complete even when Home Assistant is offline. The app retries every five minutes and on restart. Recipe Keeper uses Supervisor's Home Assistant API access (`homeassistant_api: true` in the app manifest) — you never put a Home Assistant token in options.
 
 Paste this into a manual dashboard card.
 
@@ -130,7 +132,7 @@ Refresh to see file edits. Keep one recipe per file, under 512 KiB. Subfolders, 
 
 Enter the original number of servings as a positive whole number up to 1,000, or leave it blank. Enter one ingredient per line with the amount first. For example, `1 1/2 cups flour`, `½ tsp salt`, `250g sugar`, `1,000 g flour` and `200–300 g sugar` all scale. Gram amounts display as decimals (`33.3 g`) while cups and spoons keep fractions. Expand **Check ingredient scaling** and adjust **Preview servings** to preview any target serving count before saving. Unquantified lines and `[?]` lines stay unchanged and are marked **Unchanged**.
 
-In cooking view the target is always in servings, with one-serving − / + buttons and ½× / 1× / 1½× / 2× presets. Adjust **Original servings** if the recipe had no saved serving count or a different yield to scale from — this never rewrites the saved file. Choose the original serving count to see the original ingredient text. Only leading amounts and ranges change; check instructions, temperatures, equipment and cooking times yourself.
+In cooking view use − / + or enter a target in quarter steps. A recipe without a saved yield scales in batches. Return to one batch or the original serving count to see the original text. To change the saved yield, choose **Edit** and set **Servings**. Only leading amounts and ranges change. Check instructions, temperatures, equipment and cooking times yourself.
 
 ## Save photos
 
@@ -141,6 +143,8 @@ To link an existing photo from Obsidian, put it next to the note and add `![Reci
 Copy the whole folder when backing up. Removing a link or deleting the recipe leaves the image files in place to protect other notes that share them.
 
 ## Optional local AI
+
+Invalid model settings disable the affected provider and leave manual entry available.
 
 Leave all model settings empty to run without AI. The app can still extract structured web recipes, read text PDFs and display scanned pages and photos for manual entry. Files are limited to 10 MiB. Images may be JPEG, PNG or WebP.
 
@@ -172,6 +176,6 @@ How each request is controlled:
 
 1. Press **Extract with OpenAI-compatible AI** on a draft with source material. The app builds the request locally and shows a preview dialog with the provider, model, destination URL and the exact text and page images that will be sent. Nothing has been sent yet.
 2. Choose **Keep draft local** (or press Esc) to discard the approval. Zero requests go to the provider.
-3. Choose **Send once** to send exactly one request with the previewed payload. The server-side token is bound to a hash of that exact text and those images, expires after 5 minutes, and is consumed before the network request starts. Replaying it, changing the payload, timing out or retrying after an error is refused and requires a new preview and approval.
+3. Choose **Send once** to send exactly one request with the previewed payload. The approval is tied to your Ingress user, this draft, the model, the destination and the exact text and images. It expires after five minutes and is consumed before the network request starts. Your Home Assistant user ID and the draft ID stay in Recipe Keeper. Replaying it, changing the payload, timing out or retrying after an error is refused and requires a new preview and approval.
 4. Model output must match a strict JSON schema with per-ingredient fields (`amount`, `upper`, `unit`, `item`, `note`, `uncertain`). Recipe Keeper formats the Markdown ingredient lines itself and checks them with its own amount parser. Uncertain lines and amounts that fail parsing get a `[?]` prefix and are never scaled.
 5. The result opens as a suggestion below the buttons. Your current title, ingredients and steps stay untouched until you press **Use suggestion**. Saving still requires your normal **Save recipe** action.
