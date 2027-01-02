@@ -133,7 +133,8 @@ export function openFolder(directory) {
     try {
       const stat = fstatSync(fd);
       if (!stat.isFile() || stat.size > limit) throw new InputError('Unsupported recipe file.');
-      return parseRecipe(readFileSync(fd, 'utf8'), file);
+      const bytes = readFileSync(fd);
+      return parseRecipe(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes), file);
     } finally {
       closeSync(fd);
     }

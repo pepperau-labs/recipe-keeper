@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
@@ -62,7 +62,9 @@ test('mealplan HTTP API persists outside cookbook folder and reports calendar sy
   mp = await res.json();
   assert.equal(mp.entries[day].length, 2);
   assert.equal(mp.entries[day][0].title, 'Miso ramen');
-  assert.equal(mp.calendar.status, 'synced');
+  assert.equal(mp.calendar.status, 'syncing');
+  const status = async () => (await fetch(origin + '/api/mealplan/calendar')).json();
+  assert.equal((await status()).status, 'synced');
   assert.equal(calendarCalls.length - callsBefore, 1);
 
   // mealplan.json lives in dataDir, never in cookbook folder (so git sync doesn't publish it)
@@ -89,6 +91,75 @@ test('mealplan HTTP API persists outside cookbook folder and reports calendar sy
   assert.equal(res.status, 200);
   mp = await res.json();
   assert.equal(mp.entries[day].length, 1);
-  assert.equal(mp.calendar.status, 'error');
-  assert.match(mp.calendar.message, /HA offline/);
+  assert.equal((await status()).status, 'error');
+  assert.match((await status()).message, /HA offline/);
+});
+
+async function fixture(t, calendar, options = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'rk-menu-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  if (options.invalid) writeFileSync(join(root, 'mealplan.json'), '{"version":2,"entries":{}}');
+  const app = cookbook({
+    directory: join(root, 'recipes'), mealplanDir: root, calendar, calendarInterval: options.interval,
+  }).listen(0, '127.0.0.1');
+  t.after(() => app.close());
+  await once(app, 'listening');
+  return (path, data) => fetch('http://127.0.0.1:' + app.address().port + '/api/' + path, data && {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+    signal: AbortSignal.timeout(2000),
+  });
+}
+
+test('blocked calendar writes never hold up local saves or race the next pass', async (t) => {
+  const calls = [];
+  const gate = Promise.withResolvers();
+  const finished = Promise.withResolvers();
+  const api = await fixture(t, {
+    async sync(entries) {
+      calls.push(entries);
+      if (calls.length === 1) await gate.promise;
+      else finished.resolve();
+    },
+  });
+  const date = (await (await api('mealplan')).json()).today;
+  const recipe = await (await api('recipes', {
+    id: 'a'.repeat(32), title: 'Soup', ingredients: ['water'], steps: ['Heat'],
+  })).json();
+  const add = await (await api('mealplan', { add: { date, file: recipe.file } })).json();
+  assert.equal(add.calendar.status, 'syncing');
+  assert.equal(add.entries[date].length, 1);
+  const stale = await api('mealplan', { updates: { [date]: [] }, expected: { [date]: [] } });
+  assert.equal(stale.status, 409);
+  assert.equal((await api('recipes', { ...recipe, title: 'New title', servings: 4 })).status, 200);
+  assert.equal(calls.length, 1);
+  gate.resolve();
+  await finished.promise;
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1][date][0].title, 'New title');
+  assert.equal(calls[1][date][0].servings, 4);
+  assert.equal((await api('mealplan', { remove: { date, file: recipe.file } })).status, 200);
+  assert.deepEqual(calls.at(-1), {});
+});
+
+test('a broken planner blocks writes and calendar reconciliation but leaves the library usable', async (t) => {
+  let attempts = 0;
+  const api = await fixture(t, { async sync() { attempts++; } }, { invalid: true });
+  assert.equal((await api('mealplan')).status, 503);
+  assert.equal((await api('mealplan', { updates: {} })).status, 503);
+  const library = await (await api('library')).json();
+  assert.match(library.warnings[0], /Restore/);
+  assert.equal(attempts, 0);
+});
+
+test('failed calendar sync recovers without another edit', { timeout: 3000 }, async (t) => {
+  const recovered = Promise.withResolvers();
+  let attempts = 0;
+  const api = await fixture(t, {
+    async sync() {
+      if (++attempts === 1) throw new Error('Offline');
+      recovered.resolve();
+    },
+  }, { interval: 25 });
+  await recovered.promise;
+  assert.equal((await (await api('mealplan/calendar')).json()).status, 'synced');
 });

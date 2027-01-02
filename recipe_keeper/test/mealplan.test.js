@@ -114,12 +114,14 @@ test('adding a recipe rejects invalid dates, missing recipes and full days', (t)
   assert.deepEqual(plan.rawEntries(), before);
 });
 
-test('prunes very old past dates while keeping future plans and recovers from corrupt file', (t) => {
+test('prunes historical plans, rejects expired edits and protects corrupt files', (t) => {
   const { file, make } = setup(t, '2027-01-10T00:00:00Z');
+  const earlier = createMealplan({ file, now: () => new Date('2026-08-01T00:00:00Z') });
+  earlier.addRecipe('2026-08-01', 'a.md', recipes);
   const plan = make();
+  assert.throws(() => plan.applyUpdates({ '2026-08-01': ['b.md'] }, recipes), /90 days/);
   plan.applyUpdates(
     {
-      '2026-08-01': ['a.md'], // >90 days before 2027-01-10 -> pruned
       '2026-12-31': ['b.md'], // recent past -> kept
       '2027-03-01': ['a.md'], // future -> kept
     },
@@ -132,5 +134,50 @@ test('prunes very old past dates while keeping future plans and recovers from co
 
   writeFileSync(file, '{not valid json', 'utf8');
   const recovered = make();
-  assert.deepEqual(recovered.rawEntries(), {});
+  assert.match(recovered.error, /Restore/);
+  assert.throws(() => recovered.addRecipe('2027-01-10', 'a.md', recipes), /Restore/);
+  assert.equal(readFileSync(file, 'utf8'), '{not valid json');
+});
+
+test('explicit clears survive restart and stay scoped to the selected calendar', (t) => {
+  const { file } = setup(t);
+  const load = (entityId = 'calendar.meals') =>
+    createMealplan({ file, entityId, now: () => new Date('2027-01-05T00:00:00Z') });
+  const plan = load();
+  const day = '2028-12-12';
+  plan.addRecipe(day, 'a.md', recipes);
+  plan.removeRecipe(day, 'a.md');
+  assert.deepEqual(load().pendingClears(), [day]);
+  assert.deepEqual(load('calendar.other').pendingClears(), []);
+  load().acknowledge([day]);
+  assert.deepEqual(load().pendingClears(), []);
+});
+
+test('stale replacements fail atomically and missing files can be kept or removed', (t) => {
+  const { make } = setup(t);
+  const plan = make();
+  const day = '2027-01-05';
+  plan.addRecipe(day, 'a.md', recipes);
+  plan.addRecipe(day, 'b.md', recipes);
+  assert.throws(() => plan.applyUpdates({ [day]: [] }, recipes, { [day]: ['a.md'] }), /changed/);
+  plan.applyUpdates({ [day]: ['a.md', 'c.md'] }, recipes.slice(1), { [day]: ['a.md', 'b.md'] });
+  assert.equal(plan.snapshot(recipes.slice(1)).entries[day][0].missing, true);
+  plan.removeRecipe(day, 'a.md');
+  assert.deepEqual(make().rawEntries()[day].map((r) => r.file), ['c.md']);
+});
+
+test('copy week merges the current destination in order and fails as a unit if a day is full', (t) => {
+  const { make } = setup(t);
+  const plan = make();
+  const all = Array.from({ length: 13 }, (_, i) => ({ file: i + '.md', title: String(i) }));
+  const start = '2027-01-04';
+  plan.applyUpdates({ [start]: ['0.md', '1.md'], '2027-01-11': ['2.md', '0.md'] }, all);
+  plan.copyWeek(start, all);
+  assert.deepEqual(make().rawEntries()['2027-01-11'].map((r) => r.file), ['2.md', '0.md', '1.md']);
+  plan.applyUpdates({
+    [start]: ['4.md'], '2027-01-05': ['12.md'], '2027-01-12': all.slice(0, 12).map((r) => r.file),
+  }, all);
+  const before = plan.rawEntries();
+  assert.throws(() => plan.copyWeek(start, all), /12/);
+  assert.deepEqual(make().rawEntries(), before);
 });

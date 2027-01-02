@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { Conflict } from './files.js';
 import { InputError } from './imports.js';
 
 const MAX_RECIPES_PER_DAY = 12;
@@ -46,39 +47,49 @@ function cloneEntries(entries) {
   return Object.fromEntries(Object.entries(entries).map(([d, arr]) => [d, arr.map((x) => ({ ...x }))]));
 }
 
-function sanitizeStored(raw) {
-  const out = {};
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
-  for (const [date, arr] of Object.entries(raw)) {
-    if (!isIsoDate(date) || !Array.isArray(arr)) continue;
-    const clean = [];
-    const seen = new Set();
-    for (const item of arr) {
-      if (!item || typeof item.file !== 'string' || typeof item.title !== 'string' || seen.has(item.file)) continue;
-      seen.add(item.file);
-      clean.push({ file: item.file, title: item.title });
-      if (clean.length === MAX_RECIPES_PER_DAY) break;
-    }
-    if (clean.length) out[date] = clean;
+function readState(file) {
+  const raw = JSON.parse(readFileSync(file, 'utf8'));
+  if (raw?.version !== 1 || !raw.entries || typeof raw.entries !== 'object' || Array.isArray(raw.entries))
+    throw new Error('Invalid planner format.');
+  for (const [date, items] of Object.entries(raw.entries)) {
+    if (!isIsoDate(date) || !Array.isArray(items) || items.length > MAX_RECIPES_PER_DAY ||
+        items.some((item) => typeof item?.file !== 'string' || !item.file || typeof item.title !== 'string') ||
+        new Set(items.map((item) => item.file)).size !== items.length)
+      throw new Error('Invalid planner entry.');
   }
-  return out;
+  if (raw.cleared !== undefined && (!Array.isArray(raw.cleared) || !raw.cleared.every(isIsoDate)))
+    throw new Error('Invalid calendar changes.');
+  return raw;
 }
 
-export function createMealplan({ file, timeZone = 'Australia/Sydney', now = () => new Date() }) {
+export function createMealplan({ file, timeZone = 'Australia/Sydney', now = () => new Date(), entityId }) {
   let entries = {};
+  let cleared = [];
+  let error = '';
   try {
-    const parsed = JSON.parse(readFileSync(file, 'utf8'));
-    entries = sanitizeStored(parsed?.entries);
-  } catch {
-    entries = {};
+    const stored = readState(file);
+    entries = stored.entries;
+    if (entityId && stored.entityId === entityId) cleared = stored.cleared || [];
+  } catch (err) {
+    if (err.code !== 'ENOENT')
+      error = 'Cannot read mealplan.json. Restore the planner file and restart Recipe Keeper. Calendar sync is paused.';
   }
 
-  function persist(next) {
+  function persist(next, removals) {
+    if (error) throw new InputError(error);
     mkdirSync(dirname(file), { recursive: true });
     const tmp = file + '.tmp';
-    writeFileSync(tmp, JSON.stringify({ version: 1, entries: next }, null, 2), { mode: 0o600 });
+    const state = { version: 1, entries: next, entityId, cleared: removals };
+    writeFileSync(tmp, JSON.stringify(state, null, 2), { mode: 0o600, flush: true });
     renameSync(tmp, file);
     entries = next;
+    cleared = removals;
+  }
+
+  // Record explicit removals with the edit so an offline clear survives a restart.
+  // Never interpret a missing file, a different calendar or age-based pruning as a clear.
+  function acknowledge(removals) {
+    if (removals.length) persist(entries, cleared.filter((date) => !removals.includes(date)));
   }
 
   function rawEntries() {
@@ -91,7 +102,14 @@ export function createMealplan({ file, timeZone = 'Australia/Sydney', now = () =
     for (const date of Object.keys(next)) {
       if (date < cutoff) delete next[date];
     }
-    persist(next);
+    const removals = new Set(cleared);
+    if (entityId) {
+      for (const date of Object.keys(entries)) {
+        if (date >= cutoff && !next[date]) removals.add(date);
+      }
+      for (const date of Object.keys(next)) removals.delete(date);
+    }
+    persist(next, [...removals]);
   }
 
   function addRecipe(date, file, recipes) {
@@ -107,7 +125,19 @@ export function createMealplan({ file, timeZone = 'Australia/Sydney', now = () =
     return true;
   }
 
-  function applyUpdates(updates, recipes) {
+  function removeRecipe(date, file) {
+    if (!isIsoDate(date) || date < cutoffDate() || typeof file !== 'string')
+      throw new InputError('Choose a valid planner date and recipe.');
+    const day = entries[date] || [];
+    const remaining = day.filter((item) => item.file !== file);
+    if (remaining.length === day.length) return false;
+    const next = { ...entries, [date]: remaining };
+    if (!remaining.length) delete next[date];
+    pruneAndPersist(next);
+    return true;
+  }
+
+  function applyUpdates(updates, recipes, expected) {
     if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
       throw new InputError('Send an object of dates to recipe lists.');
     }
@@ -115,8 +145,13 @@ export function createMealplan({ file, timeZone = 'Australia/Sydney', now = () =
     if (!dates.length || dates.length > 40) throw new InputError('Update between 1 and 40 days at a time.');
     const byFile = new Map(recipes.map((r) => [r.file, r]));
     const next = cloneEntries(entries);
+    const cutoff = cutoffDate();
     for (const date of dates) {
       if (!isIsoDate(date)) throw new InputError('Use calendar dates in YYYY-MM-DD format.');
+      if (date < cutoff) throw new InputError('Choose a date within the last 90 days or in the future.');
+      const previous = new Map((entries[date] || []).map((item) => [item.file, item]));
+      if (expected !== undefined && JSON.stringify(expected?.[date]) !== JSON.stringify([...previous.keys()]))
+        throw new Conflict('The menu for ' + date + ' changed. Review the latest choices and try again.');
       const list = updates[date];
       if (!Array.isArray(list) || list.length > MAX_RECIPES_PER_DAY) {
         throw new InputError('Each day needs a list of up to ' + MAX_RECIPES_PER_DAY + ' recipes.');
@@ -124,10 +159,11 @@ export function createMealplan({ file, timeZone = 'Australia/Sydney', now = () =
       const clean = [];
       const seen = new Set();
       for (const f of list) {
-        if (typeof f !== 'string' || !byFile.has(f)) throw new InputError('Recipe is not in the cookbook.');
+        const recipe = byFile.get(f) || previous.get(f);
+        if (!recipe) throw new InputError('Recipe is not in the cookbook.');
         if (seen.has(f)) continue;
         seen.add(f);
-        clean.push({ file: f, title: byFile.get(f).title });
+        clean.push({ file: f, title: recipe.title });
       }
       if (clean.length) next[date] = clean;
       else delete next[date];
@@ -135,6 +171,20 @@ export function createMealplan({ file, timeZone = 'Australia/Sydney', now = () =
 
     pruneAndPersist(next);
     return rawEntries();
+  }
+
+  function copyWeek(start, recipes) {
+    if (mondayOfWeek(start) !== start) throw new InputError('Choose a week starting on Monday.');
+    const updates = {};
+    for (let i = 0; i < 7; i++) {
+      const source = entries[shiftDays(start, i)] || [];
+      if (!source.length) continue;
+      const dest = shiftDays(start, i + 7);
+      const items = [...(entries[dest] || []), ...source];
+      updates[dest] = [...new Set(items.map((item) => item.file))];
+    }
+    if (!Object.keys(updates).length) throw new InputError('Add recipes before copying this week.');
+    applyUpdates(updates, recipes);
   }
 
   function snapshot(recipes) {
@@ -162,5 +212,8 @@ export function createMealplan({ file, timeZone = 'Australia/Sydney', now = () =
     };
   }
 
-  return { addRecipe, applyUpdates, rawEntries, snapshot };
+  return {
+    addRecipe, removeRecipe, applyUpdates, copyWeek, rawEntries, snapshot, error,
+    pendingClears: () => [...cleared], acknowledge,
+  };
 }

@@ -162,3 +162,15 @@ test('an empty mount cannot erase a populated remote on restart', async (t) => {
   openFolder(config.directory);
   await assert.rejects(run(), /empty/);
 });
+
+test('a missing mount cannot propagate a deletion even for a one-recipe cookbook', async (t) => {
+  const { config, run, other } = setup(t);
+  await run();
+  renameSync(config.directory, config.directory + '-backup');
+  openFolder(config.directory);
+  await assert.rejects(run(), /empty/);
+  writeFileSync(join(config.directory, 'New recipe.md'), sample);
+  await assert.rejects(run(), /empty or missing/);
+  other('fetch', 'origin', 'main');
+  assert.equal(other('show', 'FETCH_HEAD:recipes/Lemon slice.md'), sample);
+});

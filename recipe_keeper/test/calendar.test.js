@@ -12,8 +12,12 @@ function memoryTransport(initial = []) {
       calls.push({ op: 'list', entityId, startIso, endIso });
       return events;
     },
-    async apply(entityId, { deleteUids, create }) {
-      calls.push({ op: 'apply', entityId, deleteUids, create });
+    async apply(entityId, { deleteUids, create, update }) {
+      calls.push({ op: 'apply', entityId, deleteUids, create, update });
+      for (const { uid, event } of update)
+        Object.assign(events.find((e) => e.uid === uid), {
+          summary: event.summary, description: event.description, end: { date: event.dtend },
+        });
       events = events.filter((e) => !deleteUids.includes(e.uid));
       for (const ev of create)
         events.push({
@@ -64,7 +68,7 @@ test('calendar sync diffs updates, clears removed days and never touches manual 
   const manual = {
     uid: 'manual-1',
     summary: 'Family BBQ',
-    description: 'Bring salad',
+    description: MARKER + ' Bring salad',
     start: { date: '2027-01-05' },
     end: { date: '2027-01-06' },
   };
@@ -81,16 +85,19 @@ test('calendar sync diffs updates, clears removed days and never touches manual 
       { file: 'bread.md', title: 'Focaccia' },
     ],
   };
-  const res = await sync.sync(edited);
-  assert.equal(res.deleted, 2); // Tue old + Thu
-  assert.equal(res.created, 1); // Tue new only
+  const res = await sync.sync(edited, ['2027-01-07']);
+  assert.equal(res.deleted, 1);
+  assert.equal(res.updated, 1);
+  assert.equal(res.created, 0);
   const now = t.events();
   assert.ok(now.some((e) => e.uid === 'manual-1'), 'manual event on same calendar untouched');
   assert.ok(now.some((e) => e.summary && e.summary.includes('Focaccia')));
   assert.ok(!now.some((e) => e.summary === 'Beef Rendang'));
 
-  // Clearing everything removes all managed events and keeps manual event
+  // A fresh install or a missing plan is never an instruction to wipe the calendar.
   await sync.sync({});
+  assert.equal(t.events().length, 2);
+  await sync.sync({}, ['2027-01-05']);
   assert.deepEqual(t.events().map((e) => e.uid), ['manual-1']);
 });
 
@@ -144,9 +151,11 @@ test('wsTransport lists over HTTP proxy and performs delete/create over one WS s
 
   await transport.apply('calendar.food', {
     deleteUids: ['u1'],
+    update: [{ uid: 'u2', event: { dtstart: '2027-01-06', dtend: '2027-01-07', summary: 'Rice' } }],
     create: [{ dtstart: '2027-01-05', dtend: '2027-01-06', summary: 'Dal', description: MARKER }],
   });
   assert.ok(messages.some((m) => m.type === 'calendar/event/delete' && m.entity_id === 'calendar.food' && m.uid === 'u1'));
+  assert.ok(messages.some((m) => m.type === 'calendar/event/update' && m.uid === 'u2' && m.event.summary === 'Rice'));
   const created = messages.find((m) => m.type === 'calendar/event/create');
   assert.equal(created.entity_id, 'calendar.food');
   assert.deepEqual(created.event, {

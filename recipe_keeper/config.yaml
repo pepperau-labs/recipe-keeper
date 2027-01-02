@@ -28,7 +28,7 @@ options:
   openai_base_url: ""
   openai_api_key: ""
   openai_model: ""
-  calendar_entity: "calendar.recipe_keeper_food"
+  calendar_entity: ""
 schema:
   git_url: str?
   git_username: str?

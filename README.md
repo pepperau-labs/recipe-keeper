@@ -35,7 +35,7 @@ npm start
 
 Open [Recipe Keeper](http://127.0.0.1:8099/). Development listens on loopback and has no authentication. Recipes live in the ignored `recipe_keeper/recipes` folder. Set `RECIPE_DIR` to use a different folder, such as a dedicated directory inside an Obsidian vault. Copy the sample into the folder for a quick start.
 
-## What works in the scaffold
+## Features
 
 - Paste a public HTTPS link to retrieve Recipe JSON-LD or page text. Only the requested website and its redirects are contacted for this step. Login-only, script-rendered or blocked pages may need manual entry.
 - Preview a PDF in the browser and extract selectable text. Clear Ingredients and Instructions headings can fill the draft. For longer PDFs choose up to five consecutive pages.
@@ -45,7 +45,7 @@ Open [Recipe Keeper](http://127.0.0.1:8099/). Development listens on loopback an
 - Tick off ingredients and numbered instructions as you cook. Checks are kept while you browse in the current tab until you reset the checklist or reload.
 - Switch between light and dark mode from the header. The app follows your system theme by default and remembers your choice.
 - Review, correct, save, search, read, edit and delete recipes. A second save of the same unchanged new draft is safe to retry. A changed file will block an outdated edit or delete.
-- Add a recipe to a date directly from its cooking view, or plan multiple recipes in the **Food calendar** tab. Plans can sync to a Home Assistant Local Calendar entity and 7 MQTT weekday sensors.
+- Add a recipe to a date directly from its cooking view, or plan multiple recipes in the **Food calendar** tab. Plans save locally, with optional background sync to a Home Assistant Local Calendar entity and seven MQTT weekday sensors.
 - Reopen the library or refresh to load changes made outside the app. Unsupported files are listed and left alone.
 
 The spec also covers features still to build. These include a model selector across multiple configured models, Home Assistant AI Tasks and selective field-by-field merging of AI suggestions. Local Ollama and OpenAI-compatible extraction are implemented. OpenAI-compatible cloud calls are opt-in and use a one-time per-import consent preview; results return as a suggestion you choose to apply or dismiss. Live Home Assistant and model testing remain pilot work.
@@ -57,10 +57,12 @@ From the app directory, run the API and file tests, then the Chromium smoke test
 ```sh
 npm test
 CHROMIUM=/usr/bin/chromium npm run test:ui
-docker build -t recipe-keeper:local .
+./qa/deployment.sh
 ```
 
-Set `CHROMIUM` to your Chromium executable if it lives elsewhere. The container expects Home Assistant Ingress and its mounted options file. Use the local Node command for development.
+Set `CHROMIUM` to your Chromium executable if it lives elsewhere. The deployment check runs against **committed HEAD**. It needs Bash, Docker on Linux, and the free Docker subnet `172.30.32.0/28`. Run it on a development host away from a live Supervisor network. It validates store metadata, builds the production image, opens it from a simulated Ingress gateway and verifies that direct access is rejected. It saves a recipe and menu, replaces the container, and checks recovery with the same volumes and broken optional settings. Test data, containers and the isolated network are temporary. No host port is published.
+
+Before releasing, also check the sidebar on the target Home Assistant installation with a backed-up library. Use a dedicated test calendar, confirm a menu edit updates one all-day event, then clear it and check a hand-added event survives. Verify MQTT discovery after a broker restart if enabled. The isolated test uses no real calendar, broker or AI provider.
 
 ## Check the store package
 

@@ -223,3 +223,15 @@ test('a hand-linked picture in the recipe directory loads, while paths and symli
   assert.equal((await request('remove', recipes[0])).status, 200);
   assert.deepEqual(readFileSync(join(dir, 'lemon.png')), png);
 });
+
+test('invalid UTF-8 is skipped rather than silently rewritten during an edit', (t) => {
+  const dir = temp(t);
+  const book = openFolder(dir);
+  const recipe = book.save(sample);
+  const path = join(dir, recipe.file);
+  const damaged = Buffer.concat([readFileSync(path), Buffer.from([0xff])]);
+  writeFileSync(path, damaged);
+  assert.deepEqual(book.list(), { recipes: [], skipped: [recipe.file] });
+  assert.throws(() => book.save(recipe), /changed/);
+  assert.deepEqual(readFileSync(path), damaged);
+});
