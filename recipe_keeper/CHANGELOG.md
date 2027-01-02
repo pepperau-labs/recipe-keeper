@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+- Show the recipe title and actions over a compact cover photo, with a button to open the full gallery.
+- Tick off ingredients and numbered steps as you cook. Checks survive serving changes and can be reset together.
+- Add recipes to a planner date directly from the cooking view without replacing existing meals.
+- Replace multiplier presets and the original-yield box with a single serving stepper. Recipes with no saved yield scale in batches.
+
 ## 0.6.1
 
 - Make the cookbook, recipe editor and food calendar denser, with square controls, clearer section labels and ruled rows.
