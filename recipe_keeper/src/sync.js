@@ -197,7 +197,7 @@ export async function syncOnce({ directory, state, remote, auth }) {
   }
   if (conflicts.length) return { status: 'conflict', conflicts };
   // A missing configuration volume must not wipe out a populated repository.
-  if (before.size > 1 && !local.size && push.length) {
+  if (before.size && !local.size && push.length) {
     throw new SyncError(
       'Cookbook folder is empty. Check its mount or restore a file before syncing.',
     );
@@ -224,6 +224,12 @@ export async function syncOnce({ directory, state, remote, auth }) {
     await git(['update-index', '-z', '--index-info'], entries.join(''));
     const tree = await text(['write-tree']);
     next = await text(['commit-tree', tree, '-p', head, '-m', 'Sync cookbook from Recipe Keeper']);
+    // Files can change while Git prepares the commit, including
+    // a file recreated after the initial scan marked it for deletion.
+    for (const name of push) {
+      if (localFile(directory, name).id !== local.get(name))
+        throw new SyncError('Local edit during sync. Retry: ' + name);
+    }
     await git(['push', '--', remote, next + ':refs/heads/main']);
   }
   for (const name of pull) {

@@ -1,16 +1,10 @@
 import WebSocket from 'ws';
-import { isIsoDate, shiftDays, todayInZone } from './mealplan.js';
+import { isIsoDate, shiftDays } from './mealplan.js';
 
 export const MARKER = '[Recipe Keeper]';
 const DEFAULT_ENTITY = 'calendar.recipe_keeper_food';
 
-function eventDate(ev) {
-  const s = ev?.start;
-  if (s && typeof s === 'object' && typeof s.date === 'string') return s.date;
-  if (typeof s === 'string') return s.slice(0, 10);
-  if (typeof ev?.dtstart === 'string') return ev.dtstart.slice(0, 10);
-  return null;
-}
+const signature = MARKER + '\nPlanned in Recipe Keeper\n\n';
 
 export function desiredEvents(entries) {
   const map = new Map();
@@ -27,7 +21,7 @@ export function desiredEvents(entries) {
       dtstart: date,
       dtend: shiftDays(date, 1),
       summary,
-      description: MARKER + '\nPlanned in Recipe Keeper\n\n' + lines.join('\n'),
+      description: signature + lines.join('\n'),
     });
   }
   return map;
@@ -37,57 +31,48 @@ export function createCalendarSync({
   entityId = DEFAULT_ENTITY,
   token = process.env.SUPERVISOR_TOKEN,
   transport,
-  timeZone = 'UTC',
-  now = () => new Date(),
 } = {}) {
   const t = transport || wsTransport({ token });
   const id = entityId || DEFAULT_ENTITY;
 
-  async function sync(entries) {
+  async function sync(entries, cleared = []) {
     const desired = desiredEvents(entries);
-    const dates = [...desired.keys()].sort();
-    const today = todayInZone(timeZone, now());
-    let minDate = dates.length ? dates[0] : shiftDays(today, -14);
-    let maxDate = dates.length ? dates[dates.length - 1] : shiftDays(today, 45);
-    if (shiftDays(today, -30) < minDate) minDate = shiftDays(today, -30);
-    if (shiftDays(today, 90) > maxDate) maxDate = shiftDays(today, 90);
-    const winStart = shiftDays(minDate, -2) + 'T00:00:00Z';
-    const winEnd = shiftDays(maxDate, 2) + 'T00:00:00Z';
-
-    const listed = await t.list(id, winStart, winEnd);
-    const managed = (Array.isArray(listed) ? listed : []).filter(
-      (ev) => typeof ev?.description === 'string' && ev.description.startsWith(MARKER),
-    );
-
-    const byDate = new Map();
-    const orphanUids = [];
-    for (const ev of managed) {
-      const d = eventDate(ev);
-      if (!d) {
-        if (ev.uid) orphanUids.push(ev.uid);
-        continue;
-      }
-      if (!byDate.has(d)) byDate.set(d, []);
-      byDate.get(d).push(ev);
-    }
-
-    const deleteUids = [...orphanUids];
+    const dates = [...new Set([...desired.keys(), ...cleared])].sort();
+    const deleteUids = [];
     const create = [];
-    const allDates = new Set([...byDate.keys(), ...desired.keys()]);
-    for (const date of [...allDates].sort()) {
-      const ex = byDate.get(date) || [];
-      const want = desired.get(date);
-      if (want && ex.length === 1 && ex[0].summary === want.summary && ex[0].description === want.description) {
-        continue;
+    const update = [];
+    if (dates.length) {
+      const start = shiftDays(dates[0], -2) + 'T00:00:00Z';
+      const end = shiftDays(dates.at(-1), 2) + 'T00:00:00Z';
+      const listed = await t.list(id, start, end);
+      if (!Array.isArray(listed)) throw new Error('Unexpected Home Assistant calendar response.');
+      const byDate = new Map();
+      for (const event of listed) {
+        // A marker pasted into a personal event is not permission to delete it.
+        const date = event?.start?.date;
+        if (!isIsoDate(date) || !event.description?.startsWith(signature) ||
+            event.rrule || event.recurrence_id) continue;
+        if (!byDate.has(date)) byDate.set(date, []);
+        byDate.get(date).push(event);
       }
-      for (const e of ex) if (e.uid) deleteUids.push(e.uid);
-      if (want) create.push(want);
+      for (const date of dates) {
+        const existing = byDate.get(date) || [];
+        if (existing.some((event) => !event.uid))
+          throw new Error('Home Assistant returned a menu event without an ID.');
+        const want = desired.get(date);
+        if (want) {
+          const current = existing.shift();
+          if (!current) create.push(want);
+          else if (current.summary !== want.summary || current.description !== want.description ||
+                   current.end?.date !== want.dtend)
+            update.push({ uid: current.uid, event: want });
+        }
+        deleteUids.push(...existing.map((event) => event.uid));
+      }
+      if (deleteUids.length || create.length || update.length)
+        await t.apply(id, { deleteUids, create, update });
     }
-
-    if (deleteUids.length || create.length) {
-      await t.apply(id, { deleteUids, create });
-    }
-    return { created: create.length, deleted: deleteUids.length, entityId: id };
+    return { created: create.length, updated: update.length, deleted: deleteUids.length, entityId: id };
   }
 
   return { sync, entityId: id };
@@ -117,11 +102,10 @@ export function wsTransport({
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) throw new Error('Home Assistant calendar read failed (HTTP ' + res.status + ').');
-    const body = await res.json();
-    return Array.isArray(body) ? body : [];
+    return res.json();
   }
 
-  function apply(entityId, { deleteUids, create }) {
+  function apply(entityId, { deleteUids, create, update = [] }) {
     return new Promise((resolve, reject) => {
       let settled = false;
       let authed = false;
@@ -142,6 +126,7 @@ export function wsTransport({
       const timer = setTimeout(() => finish(new Error('Home Assistant calendar sync timed out.')), timeoutMs);
 
       ws.addEventListener('message', (ev) => {
+        if (settled) return;
         let msg;
         try {
           msg = JSON.parse(String(ev.data));
@@ -156,7 +141,7 @@ export function wsTransport({
           finish(new Error('Home Assistant calendar authentication failed.'));
           return;
         }
-        if (msg.type === 'auth_ok') {
+        if (msg.type === 'auth_ok' && !authed) {
           authed = true;
           runBatch().catch(finish);
           return;
@@ -170,11 +155,12 @@ export function wsTransport({
       });
       ws.addEventListener('error', () => finish(new Error('Home Assistant WebSocket unavailable.')));
       ws.addEventListener('close', () => {
-        if (!settled && !authed) finish(new Error('Home Assistant WebSocket closed before authentication.'));
+        finish(new Error('Home Assistant closed the calendar connection.'));
       });
 
       function sendCmd(cmd) {
         return new Promise((res, rej) => {
+          if (settled) return rej(new Error('Calendar connection closed.'));
           const id = nextId++;
           pending.set(id, { res, rej });
           ws.send(JSON.stringify({ ...cmd, id }));
@@ -182,29 +168,65 @@ export function wsTransport({
       }
 
       async function runBatch() {
-        if (!deleteUids.length && !create.length) {
-          finish();
-          return;
-        }
-        await Promise.all(deleteUids.map((uid) => sendCmd({ type: 'calendar/event/delete', entity_id: entityId, uid })));
-        await Promise.all(
-          create.map((ev) =>
-            sendCmd({
-              type: 'calendar/event/create',
-              entity_id: entityId,
-              event: {
-                dtstart: ev.dtstart,
-                dtend: ev.dtend,
-                summary: ev.summary,
-                description: ev.description,
-              },
-            }),
-          ),
-        );
+        // Local Calendar writes share a file. Wait for each command before the next.
+        for (const { uid, event } of update)
+          await sendCmd({ type: 'calendar/event/update', entity_id: entityId, uid, event });
+        for (const event of create)
+          await sendCmd({ type: 'calendar/event/create', entity_id: entityId, event });
+        for (const uid of deleteUids)
+          await sendCmd({ type: 'calendar/event/delete', entity_id: entityId, uid });
         finish();
       }
     });
   }
 
   return { list, apply };
+}
+
+// One writer per calendar. An edit during a pass requests a fresh snapshot
+// after that pass finishes, even when the first attempt failed.
+export function calendarWorker(calendar, plan, recipes, interval = 300000) {
+  let state = {
+    configured: !!calendar,
+    entityId: calendar?.entityId ?? null,
+    status: calendar ? 'idle' : 'local',
+    lastSuccess: null,
+    message: '',
+  };
+  let running = false;
+  let pending = false;
+  let stopped = false;
+
+  async function schedule() {
+    if (!calendar || stopped || plan.error) return;
+    if (running) {
+      pending = true;
+      return;
+    }
+    running = true;
+    do {
+      pending = false;
+      state = { ...state, status: 'syncing', message: '' };
+      try {
+        const cleared = plan.pendingClears();
+        await calendar.sync(plan.snapshot(recipes()).entries, cleared);
+        if (!pending) plan.acknowledge(cleared);
+        state = { ...state, status: 'synced', lastSuccess: new Date().toISOString() };
+      } catch (err) {
+        state = { ...state, status: 'error', message: err?.message || 'Calendar sync failed.' };
+      }
+    } while (pending && !stopped);
+    running = false;
+  }
+
+  const timer = calendar && !plan.error ? setInterval(schedule, interval) : null;
+  timer?.unref();
+  return {
+    schedule,
+    status: () => state,
+    stop() {
+      stopped = true;
+      clearInterval(timer);
+    },
+  };
 }

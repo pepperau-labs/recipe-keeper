@@ -115,7 +115,7 @@ export function publishSensors(
         [topic + '/sync_status']: sync.status,
       };
       const dates = weekDatesISO(timeZone, nowFn());
-      for (let i = 0; i < 7; i++) {
+      for (let i = 0; mealplan !== null && i < 7; i++) {
         const key = 'menu_' + menuDays[i][0];
         const date = dates[i];
         const items = mealplan?.entries?.[date] || [];
